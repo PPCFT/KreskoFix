@@ -1,0 +1,45 @@
+# Historia zmian
+
+## 2.0.0 – 2026-12-04
+### Zmienione
+- Nowa nazwa programu: **KreskoFix** (plik `KreskoFix.exe`, skrypt `kreskofix.py`).
+- Repozytorium nie zawiera żadnych zdjęć ani danych zewnętrznych. Przykłady generuje skrypt
+  `tools/make_examples.py`.
+
+### Dodane
+- **Odtwarzanie uszkodzonych kodów Data Matrix (ECC 200)**, wszystkie 30 rozmiarów kwadratowych
+  i prostokątnych:
+  - wykrywanie symbolu i dopasowanie siatki modułów (perspektywa) do wzorców stałych,
+  - ocena pewności każdego modułu; nieczytelne bajty traktowane jako wymazania,
+  - dekoder Reed–Solomona GF(256) z błędami i wymazaniami, przeplot bloków,
+  - hipotezy: przewidywalne dopełnienie oraz znane fragmenty treści podane przez użytkownika,
+  - dekodowanie treści: ASCII, C40, Text, X12, EDIFACT, Base256, ECI, GS1 (FNC1), Macro 05/06,
+  - status „naprawiony” tylko z zapasem korekcji; w innym razie odczyt częściowy z `?`,
+  - czysty kod PNG (weryfikowany zwykłym czytnikiem) i wklejenie go w zdjęcie w perspektywie.
+- Pole „Znane fragmenty treści” w oknie programu i opcja `--znane` w trybie wiersza poleceń.
+- Testy Data Matrix (60 testów, m.in. przykład referencyjny z ISO/IEC 16022 i zgodność
+  wszystkich rozmiarów z zxing-cpp) oraz benchmark `tools/benchmark_dm.py`.
+
+## 1.1.0 – 2026-12-04 (jako „Naprawa Kodów Kreskowych”)
+### Dodane
+- Odczyt wszystkich popularnych formatów, także 2D: QR, Micro QR, Data Matrix, Aztec, PDF417,
+  MaxiCode, EAN/UPC, ITF, Code 93, Codabar, GS1 DataBar. Odczyt w kilku wariantach obrazu:
+  CLAHE, odszumianie, odwrócone kolory, skalowanie.
+- Wybór jednego lub kilku plików (przycisk **Pliki…**, Ctrl+Shift+O), a nie tylko folderu.
+  Pliki można też przeciągnąć na ikonę programu.
+- Podgląd zdjęcia w oknie programu, z zaznaczeniem wybranego kodu i miniaturą odtworzonego kodu.
+- Menu **Plik** i **Pomoc** (instrukcja, „O programie”), informacje o autorze i licencji.
+- Tryb `--cli` przyjmuje pliki i foldery, opcję `--wyniki`; dodano `--version`.
+- Testy jednostkowe (pytest), benchmark skuteczności, pełna dokumentacja, licencja MIT.
+- Metadane pliku `.exe` (autor, wersja).
+
+### Zmienione
+- Ostrzejsze zasady pewności znaków. Przy niezgodności głosowania wierszy i dopasowania szablonów
+  znak jest oznaczany jako niepewny, a wybierany jest wynik szablonów. Znak dopasowany wyraźnie
+  gorzej niż pozostałe jest oznaczany jako niepewny. Dzięki temu status „naprawiony” nie jest
+  nadawany błędnej treści.
+- Wyszukiwanie VIN sprawdza wszystkie przesunięcia w treści (np. prefiks `I`).
+
+## 1.0.0 – 2026-12-03
+- Pierwsza wersja: naprawa Code 39 / Code 128, okno z wyborem folderu, raport CSV,
+  czyste kody PNG, zdjęcia z wklejonymi kodami.

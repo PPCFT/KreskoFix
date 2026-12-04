@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Budowanie (PyInstaller) – gotowy plik .exe publikuj w GitHub Releases, nie w repozytorium
+build/
+dist/
+*.spec
+
+# Wyniki programu, zdjęcia i inne dane zewnętrzne – repozytorium nie zawiera żadnych obrazów
+_naprawione_kody/
+samples_private/
+przyklady/
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.gif
+*.tif
+*.tiff
+*.heic
+*.csv

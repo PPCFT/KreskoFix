@@ -1,0 +1,77 @@
+# Testy i skuteczność
+
+## Testy jednostkowe
+
+```bash
+python -m pytest -q
+```
+
+Wynik dla wersji 2.0.0: **190 testów zaliczonych**, 4 pominięte (razem 194), czas ok. 2 min.
+Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduje je w trybie Full ASCII.
+
+| Plik | Liczba | Co sprawdza |
+|---|---|---|
+| `test_tables.py` | 52 | Tablice Code 39/128: struktura, unikalność, zgodność z implementacją referencyjną zxing-cpp (każdy znak Code 39, wszystkie 106 wzorców Code 128), odczyt kodów wygenerowanych przez zxing |
+| `test_checksums.py` | 18 | Cyfra kontrolna VIN (przykłady poprawne i błędne), naprawa niepewnego znaku VIN-em, suma mod 103, dekodowanie zestawów A/B/C, SHIFT, FNC1 |
+| `test_primitives.py` | 10 | Renderowanie szablonów, binaryzacja, ciągi pasów, model liniowy, grupowanie, generator kodów (+ weryfikacja zxing), nazwy formatów |
+| `test_formats.py` | 14 | Odczyt 12 formatów (QR, Data Matrix, Aztec, PDF417, EAN-13/8, UPC-A, ITF, Code 93, Codabar, Code 128/39) na obróconych zdjęciach, kilka kodów na jednym zdjęciu, odwrócone kolory |
+| `test_repair.py` | 30 | Naprawa mocno uszkodzonych Code 39 i Code 128, **brak błędnych „naprawionych”** (12 losowych przypadków), VIN, obrót 45°, puste zdjęcie, wklejanie, brak „widm” w środku kodu, strefa ciszy |
+| `test_datamatrix.py` | 60 | Data Matrix: ciało GF(256), Reed–Solomon z błędami i wymazaniami (200 losowych przypadków), przykład z ISO/IEC 16022, wszystkie 30 rozmiarów a zxing-cpp, tryby treści, ECI, GS1, dopełnienie, naprawa z wymazaniami, hipotezy dopełnienia i znanego fragmentu, odczyt częściowy, zdjęcia czyste i ze smugą, **brak błędnych „naprawionych”**, wklejanie |
+| `test_app.py` | 10 | Wybór folderu, podfolderów, jednego i wielu plików (bez duplikatów, z pominięciem folderu wyników), raport CSV, pliki wynikowe, zatrzymanie, podgląd, `--cli`, dane autora |
+
+## Benchmark skuteczności
+
+```bash
+python tools/benchmark.py 100 harsh
+python tools/benchmark.py 50 band
+```
+
+Losowe treści (Code 39 i Code 128 po połowie), obrót ±20°, szum, 15 rys, rozmycie.
+
+| Wariant uszkodzeń | Przypadki | Zwykły czytnik (zxing-cpp) | **Naprawione w pełni** | Treść poprawna, status „częściowy” | „Częściowy” z błędem (oznaczony do sprawdzenia) | Nie znaleziono | **Błędny „naprawiony”** |
+|---|---|---|---|---|---|---|---|
+| **band**: pas brudu przez środek kodu | 50 | 10% | **100%** | 0% | 0% | 0% | **0** |
+| **harsh**: pas przez środek + brud u góry w jednym miejscu i u dołu w innym (żaden wiersz nie jest czysty na całej długości) | 100 | 0% | **85%** | 8% | 3% | 4% | **0** |
+
+Wnioski:
+- Gdy choć część wierszy kodu jest czysta na całej długości (*band*), program odtwarza wszystkie kody.
+  Zwykły czytnik radzi sobie tylko z 1 na 10.
+- W najcięższym wariancie 93% przypadków ma poprawną treść. Pozostałe są uczciwie oznaczone do
+  sprawdzenia albo pominięte.
+- W żadnym przypadku program nie nadał statusu „naprawiony” błędnej treści.
+
+## Benchmark Data Matrix
+
+```bash
+python tools/benchmark_dm.py 20
+```
+
+Losowe treści (20 znaków), symbole kwadratowe i prostokątne, perspektywa, szum, rozmycie i
+szara, niejednorodna smuga brudu przez środek symbolu (procent wysokości symbolu).
+
+| Smuga | Przypadki | Zwykły czytnik (zxing-cpp) | **Naprawione** | Częściowe / brak | **Błędny „naprawiony”** |
+|---|---|---|---|---|---|
+| 10% | 20 | 20% | **100%** | 0% | **0** |
+| 20% | 20 | 0% | **75%** | 25% | **0** |
+| 30% | 20 | 0% | 5% | 95% | **0** |
+| 40% | 20 | 0% | 0% | 100% | **0** |
+
+Przy smudze 30–40% wysokości zniszczonych jest więcej bajtów, niż wynosi korekcja (dla tych
+rozmiarów ok. 40% bajtów) – to granica matematyczna, nie słabość dopasowania. Wtedy pomagają
+znane fragmenty treści, a w każdym razie program nie podaje błędnej treści jako pewnej.
+
+## Prawdziwe zdjęcia
+
+Program sprawdzano także na prawdziwych zdjęciach porysowanych etykiet (Code 39, Code 128,
+Data Matrix). Te zdjęcia nie są i nie będą dołączane do repozytorium. W przypadkach, w których
+zniszczenia przekraczały możliwości korekcji, program zwracał odczyt częściowy i nie podawał
+żadnej treści jako pewnej.
+
+## Przykłady do samodzielnego sprawdzenia
+
+Repozytorium nie zawiera zdjęć. Syntetyczne przykłady (uszkodzony Code 39 z VIN, Code 128,
+QR, Data Matrix ze smugą) generuje skrypt:
+```
+python tools/make_examples.py
+python kreskofix.py --cli przyklady
+```
