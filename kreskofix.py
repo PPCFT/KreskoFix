@@ -206,7 +206,8 @@ def gui():
     root.minsize(900, 560)
     q = queue.Queue()
     stop = threading.Event()
-    st = dict(thread=None, rows=[], inputs=[], files=[], photo=None, pimg=None, shown=None)
+    st = dict(thread=None, row_of={}, item_of={}, last_of={}, cur=None, inputs=[], files=[],
+              photo=None, pimg=None, shown=None)
 
     v_in = tk.StringVar()
     v_out = tk.StringVar()
@@ -251,12 +252,13 @@ def gui():
             return
         items = collect_inputs(st['inputs'], v_rec.get(), v_out.get())
         tree.delete(*tree.get_children())
-        st['rows'] = []
+        st['row_of'], st['item_of'], st['last_of'], st['cur'] = {}, {}, {}, None
         for f, base in items:
             r = dict(plik=os.path.relpath(f, base), nr='', format='', tresc='', status='oczekuje',
                      uwagi='', obraz='', src=f, polygon=None)
-            st['rows'].append(r)
-            tree.insert('', 'end', values=tuple(r[c] for c in cols), tags=('oczekuje',))
+            it = tree.insert('', 'end', values=tuple(r[c] for c in cols), tags=('oczekuje',))
+            st['row_of'][it] = r
+            st['item_of'][f] = it
         v_status.set(f'Zdjęć do przetworzenia: {len(items)}. Kliknij „Start”.')
         if items:
             tree.selection_set(tree.get_children()[0])
@@ -362,8 +364,10 @@ def gui():
     tree.pack(side='left', fill='both', expand=True)
     sb.pack(side='right', fill='y')
     for tag, col in (('czytelny', '#0a7d00'), ('naprawiony', '#c46a00'), ('częściowy', '#c00000'),
-                     ('błąd', '#c00000'), ('brak kodów', '#777777'), ('oczekuje', '#555555')):
+                     ('błąd', '#c00000'), ('brak kodów', '#777777'), ('oczekuje', '#555555'),
+                     ('pominięty', '#999999')):
         tree.tag_configure(tag, foreground=col)
+    tree.tag_configure('praca', foreground='#0b57d0', background='#fff4cc')
     left.add(tf, weight=3)
     log_box = tk.Text(left, height=7, wrap='none', font=('Consolas', 9))
     left.add(log_box, weight=1)
@@ -387,10 +391,10 @@ def gui():
     # ---- podgląd
     def sel_row():
         it = tree.focus()
-        if not it:
-            return None
-        i = tree.index(it)
-        return st['rows'][i] if i < len(st['rows']) else None
+        return st['row_of'].get(it) if it else None
+
+    def all_rows():
+        return [st['row_of'][it] for it in tree.get_children() if it in st['row_of']]
 
     def draw_canvas(_e=None):
         canvas.delete('all')
@@ -409,7 +413,7 @@ def gui():
         r = sel_row()
         if not r:
             return
-        same = [x for x in st['rows'] if x['src'] == r['src']]
+        same = [x for x in all_rows() if x['src'] == r['src']]
         try:
             st['pimg'] = render_preview(r['src'], same, selected=r)
         except Exception as e:
@@ -473,7 +477,8 @@ def gui():
     def worker(paths, out, opts):
         try:
             run_batch(paths, out, opts, log, on_row=lambda r: q.put(('row', r)),
-                      on_progress=lambda i, n: q.put(('prog', (i, n))), stop=stop)
+                      on_progress=lambda i, n: q.put(('prog', (i, n))),
+                      on_file=lambda f: q.put(('file', f)), stop=stop)
         except Exception as e:
             log('BŁĄD: ' + str(e))
             log(traceback.format_exc())
@@ -485,8 +490,10 @@ def gui():
             return
         out = v_out.get().strip() or default_out(st['inputs'])
         v_out.set(out)
-        tree.delete(*tree.get_children())
-        st['rows'] = []
+        refresh_pending()     # lista zdjęć zostaje; wiersze są uzupełniane w trakcie pracy
+        if not st['item_of']:
+            messagebox.showwarning(APP_NAME, 'Brak zdjęć do przetworzenia.')
+            return
         log_box.delete('1.0', 'end')
         stop.clear()
         b_start.configure(state='disabled')
@@ -506,12 +513,32 @@ def gui():
                 if kind == 'log':
                     log_box.insert('end', val + '\n')
                     log_box.see('end')
+                elif kind == 'file':
+                    it = st['item_of'].get(val)
+                    if it:
+                        st['cur'] = (it, time.time())
+                        tree.set(it, 'status', 'przetwarzanie…')
+                        tree.item(it, tags=('praca',))
+                        tree.see(it)
                 elif kind == 'row':
-                    st['rows'].append(val)
-                    it = tree.insert('', 'end', values=tuple(val[c] for c in cols), tags=(val['status'],))
-                    if len(st['rows']) == 1 or not tree.focus():
+                    src = val['src']
+                    if src in st['last_of']:          # kolejny kod z tego samego zdjęcia
+                        it = tree.insert('', tree.index(st['last_of'][src]) + 1,
+                                         values=tuple(val[c] for c in cols), tags=(val['status'],))
+                    elif src in st['item_of']:        # pierwszy wynik zastępuje wiersz „oczekuje”
+                        it = st['item_of'][src]
+                        tree.item(it, values=tuple(val[c] for c in cols), tags=(val['status'],))
+                    else:
+                        it = tree.insert('', 'end', values=tuple(val[c] for c in cols), tags=(val['status'],))
+                    st['row_of'][it] = val
+                    st['last_of'][src] = it
+                    if st['cur'] and st['cur'][0] == st['item_of'].get(src):
+                        st['cur'] = None
+                    if not tree.focus():
                         tree.selection_set(it)
                         tree.focus(it)
+                    elif sel_row() and sel_row()['src'] == src:
+                        show_preview()                # odśwież ramki na oglądanym zdjęciu
                 elif kind == 'prog':
                     i, n = val
                     pb['maximum'] = max(n, 1)
@@ -520,13 +547,23 @@ def gui():
                 elif kind == 'done':
                     b_start.configure(state='normal')
                     b_stop.configure(state='disabled')
-                    rows = st['rows']
+                    st['cur'] = None
+                    for src, it in st['item_of'].items():   # niezrobione po „Zatrzymaj”
+                        if src not in st['last_of'] and tree.exists(it):
+                            tree.set(it, 'status', 'pominięty')
+                            st['row_of'][it]['status'] = 'pominięty'
+                            tree.item(it, tags=('pominięty',))
+                    rows = all_rows()
                     cnt = {s: sum(1 for r in rows if r['status'] == s) for s in ('czytelny', 'naprawiony', 'częściowy')}
                     v_status.set(f"Gotowe. Czytelne: {cnt['czytelny']}, naprawione: {cnt['naprawiony']}, "
                                  f"częściowe: {cnt['częściowy']}.  Kliknij wiersz → podgląd, dwuklik → kod PNG.")
                     show_preview()
         except queue.Empty:
             pass
+        if st['cur']:                                 # licznik czasu przy bieżącym zdjęciu
+            it, t = st['cur']
+            if tree.exists(it):
+                tree.set(it, 'status', f'przetwarzanie… {time.time() - t:.0f} s')
         root.after(100, poll)
     poll()
 

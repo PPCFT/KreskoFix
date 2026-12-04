@@ -53,8 +53,16 @@ podfolderów, więc wyniki nie są przetwarzane ponownie.
   więc błędny fragment nie zepsuje odczytu (najwyżej nie pomoże).
 
 ### Start i praca
-**▶ Start** uruchamia przetwarzanie. Pasek postępu i dziennik pokazują, co się dzieje.
-**■ Zatrzymaj** kończy pracę po bieżącym zdjęciu. Raport obejmuje wtedy już przetworzone zdjęcia.
+**▶ Start** uruchamia przetwarzanie. Lista zdjęć zostaje na ekranie i jest uzupełniana na bieżąco:
+- *oczekuje* – zdjęcie czeka w kolejce,
+- *przetwarzanie… 3 s* – zdjęcie jest właśnie sprawdzane (wiersz podświetlony, z licznikiem czasu),
+- po zakończeniu wiersz dostaje wynik. Jeśli na zdjęciu jest kilka kodów, pod nim pojawiają się
+  kolejne wiersze.
+
+W trakcie pracy można klikać wiersze i oglądać zdjęcia; podgląd sam się odświeża, gdy pojawi się
+wynik dla oglądanego zdjęcia. Pasek postępu i dziennik pokazują całość pracy.
+**■ Zatrzymaj** kończy pracę po bieżącym zdjęciu. Pozostałe zdjęcia dostają status *pominięty*,
+a raport obejmuje już przetworzone.
 
 ### Tabela wyników i podgląd
 - **Kliknięcie wiersza**: podgląd zdjęcia po prawej. Wybrany kod ma pogrubioną ramkę, a pod

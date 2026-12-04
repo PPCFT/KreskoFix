@@ -6,6 +6,18 @@
   `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.
 - Kontrola spójności numeru wersji (`tools/check_version.py`).
 
+### Zmienione
+- Po kliknięciu **Start** lista zdjęć nie znika. Każde zdjęcie ma swój status: *oczekuje*,
+  *przetwarzanie…* z licznikiem czasu (wiersz podświetlony), a potem wynik. Po **Zatrzymaj**
+  niesprawdzone zdjęcia mają status *pominięty*.
+
+### Poprawione
+- Kody nieznajdowane na całym zdjęciu, a czytane po ręcznym wycięciu:
+  - kody 1D pod kątem (np. 45°) – dodatkowy odczyt obrazu obróconego o ±30° i ±60°,
+  - kody z bardzo grubymi kreskami (zdjęcie z bliska) – wykrywanie obszarów w kilku skalach,
+  - małe lub rozmyte kody (np. QR) na dużym zdjęciu z tłem – odczyt z powiększonych
+    i wyostrzonych wycinków wokół kandydatów.
+
 ## 2.0.0 – 2026-12-04
 ### Zmienione
 - Nowa nazwa programu: **KreskoFix** (plik `KreskoFix.exe`, skrypt `kreskofix.py`).
