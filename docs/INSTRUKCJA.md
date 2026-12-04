@@ -17,19 +17,25 @@ gotową listą zdjęć.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────────┐
-│ Plik  Pomoc                                                                   │
-│ Zdjęcia: [D:\Etykiety                         ] [Folder…] [Pliki…]           │
-│ Wyniki:  [D:\Etykiety\_naprawione_kody        ] [Wybierz…]                   │
-│ ☐ Podfoldery ☑ Wklej kody ☑ Podgląd  Znane fragmenty: [AB1234567;XR42    ] │
-│ [▶ Start] [■ Zatrzymaj] [Otwórz folder wyników] [██████████░░░░░░]           │
-├──────────────────────────────────────────────┬────────────────────────────────┤
-│ Plik │Nr│Format │Treść kodu   │Status │Uwagi │  Podgląd zdjęcia               │
-│ a.jpg│1 │Code 39│I1HGBH41…    │napraw.│VIN … │  ┌──────────────────────────┐  │
-│ a.jpg│2 │QR Code│https://…    │czytel.│      │  │  zdjęcie z ramkami kodów │  │
-│ …                                            │  └──────────────────────────┘  │
-├──────────────────────────────────────────────┤  [odtworzony kod PNG]         │
-│ dziennik działania                           │  a.jpg · kod 1: Code 39 …     │
-└──────────────────────────────────────────────┴────────────────────────────────┘
+│ Plik  Praca  Widok  Pomoc                                                     │
+│ ┌ Zdjęcia i wyniki ─────────────────────────────────────────────────────────┐ │
+│ │ Zdjęcia: [D:\Etykiety                          ] [Folder…] [Pliki…]       │ │
+│ │ Wyniki:  [D:\Etykiety\_naprawione_kody         ] [Wybierz…] [Otwórz]     │ │
+│ └───────────────────────────────────────────────────────────────────────────┘ │
+│ ┌ Opcje ────────────────────────────────────────────────────────────────────┐ │
+│ │ ☐ Także podfoldery ☑ Wklej kody ☑ Podgląd   Znane fragmenty: [AB12;XR42] │ │
+│ └───────────────────────────────────────────────────────────────────────────┘ │
+│ Tryb: ○ Szybki ● Auto ○ Odzyskiwanie  (opis trybu)     [▶ Start] [■ Zatrzymaj]│
+├─────────────────────────────────────────────┬─────────────────────────────────┤
+│   Plik │Nr│Format │Treść kodu  │Status │Uwagi│  Podgląd zdjęcia                │
+│ ● a.jpg│1 │Code 39│I1HGBH41…   │napraw.│VIN …│  ┌───────────────────────────┐  │
+│ ● a.jpg│2 │QR Code│https://…   │czytel.│     │  │  zdjęcie z ramkami kodów  │  │
+│ …                                           │  └───────────────────────────┘  │
+├─────────────────────────────────────────────┤  [odtworzony kod PNG]           │
+│ dziennik działania                          │  a.jpg · kod 1: Code 39 …       │
+├─────────────────────────────────────────────┴─────────────────────────────────┤
+│ [██████░░░░] Etap 2 z 2 – naprawa: 3 z 8   Kody: 5 · czytelne 2 · … · czas 21 s│
+└───────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Wybór zdjęć
@@ -67,7 +73,8 @@ zajmuje ok. 40 s zamiast 160 s.
 
 W trybie **Auto** możesz kliknąć **Zatrzymaj**, gdy wyniki szybkie Ci wystarczą – zostaną w tabeli
 i w raporcie. W trybie **szybkim** zdjęcie, na którym kodu nie znaleziono (uwaga *„spróbuj trybu
-odzyskiwania”*), napraw prawym klikiem → **Odzyskaj ten plik**.
+odzyskiwania”*), napraw prawym klikiem → **Odzyskaj ten plik**. Możesz zaznaczyć kilka takich
+zdjęć naraz (Ctrl lub Shift + klik) i odzyskać je jednym poleceniem.
 
 ### Start i praca
 **▶ Start** uruchamia przetwarzanie. Lista zdjęć zostaje na ekranie i jest uzupełniana na bieżąco:
@@ -80,7 +87,8 @@ odzyskiwania”*), napraw prawym klikiem → **Odzyskaj ten plik**.
   *odzyskiwanie… 5 s*. Po naprawie wiersze zdjęcia są zastępowane pełnymi wynikami.
 
 W trakcie pracy można klikać wiersze i oglądać zdjęcia; podgląd sam się odświeża, gdy pojawi się
-wynik dla oglądanego zdjęcia. Pasek postępu i dziennik pokazują całość pracy.
+wynik dla oglądanego zdjęcia. Pasek stanu na dole pokazuje postęp, etap (w trybie Auto), liczbę
+znalezionych kodów według statusu i czas pracy; dziennik pod tabelą – szczegóły.
 **■ Zatrzymaj** kończy pracę po zdjęciach, które są właśnie sprawdzane. Pozostałe dostają status
 *pominięty*, a raport obejmuje już przetworzone (w trybie Auto – co najmniej wyniki szybkie).
 
@@ -89,11 +97,34 @@ wynik dla oglądanego zdjęcia. Pasek postępu i dziennik pokazują całość pr
   zdjęciem widać odtworzony kod.
 - **Dwuklik na wierszu**: otwiera odtworzony kod PNG w domyślnej przeglądarce obrazów.
 - **Dwuklik na podglądzie**: otwiera oryginalne zdjęcie.
-- **Prawy klik**: kopiowanie treści kodu do schowka, otwarcie kodu PNG albo oryginalnego zdjęcia
-  oraz **Odzyskaj ten plik** – pełna naprawa wybranego zdjęcia (np. po trybie szybkim). Wyniki
-  zastępują wiersze tego zdjęcia, a `raport.csv` jest zapisywany ponownie.
+- **Zaznaczanie kilku wierszy**: Ctrl + klik albo Shift + klik, Ctrl+A – wszystkie.
+- **Prawy klik**: kopiowanie treści kodu do schowka (kilku zaznaczonych – każdy w osobnej linii),
+  otwarcie kodu PNG albo oryginalnego zdjęcia oraz **Odzyskaj ten plik** / **Odzyskaj zaznaczone
+  pliki** – pełna naprawa wybranych zdjęć (np. po trybie szybkim), kilka naraz. Wyniki zastępują
+  wiersze tych zdjęć, a `raport.csv` jest zapisywany ponownie ze wszystkimi wynikami.
+  **Zatrzymaj** przerywa także to odzyskiwanie.
 
-Kolory: zielony = czytelny, pomarańczowy = naprawiony, czerwony = częściowy, szary = brak kodów.
+Znacznik w pierwszej kolumnie: ● zielony = czytelny, ● pomarańczowy = naprawiony, ● czerwony =
+częściowy, ■ czerwony = błąd, ● niebieski = w pracy, ○ szary = oczekuje / pominięty / brak kodów,
+○ niebieski = czeka na odzyskiwanie. Tekst w tabeli ma zawsze pełny kontrast – kolor niesie tylko
+znacznik, a nazwa statusu jest w kolumnie *Status*.
+
+### Klawiatura
+| Klawisz | Działanie |
+|---|---|
+| Ctrl+O / Ctrl+Shift+O | wybór folderu / plików |
+| F5 | Start |
+| Esc | Zatrzymaj |
+| Ctrl+R | odzyskaj zaznaczone zdjęcia |
+| Enter | otwórz odtworzony kod PNG |
+| Ctrl+C | kopiuj treść zaznaczonych kodów |
+| Shift+F10 / klawisz menu | menu wiersza |
+| F1 | instrukcja |
+
+### Wygląd
+Okno ma motyw w stylu Windows 11 (jasny lub ciemny). Domyślnie wygląd zgadza się z ustawieniem
+systemu (*Ustawienia → Personalizacja → Kolory → Tryb aplikacji*); zmienisz go w menu
+**Widok → Motyw jasny / ciemny / systemowy**.
 
 ## 3. Statusy i jak je rozumieć
 

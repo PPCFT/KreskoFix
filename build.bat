@@ -4,7 +4,7 @@ cd /d "%~dp0"
 python -m pip install -r requirements-dev.txt || goto :err
 python -m pytest -q || goto :err
 python -m PyInstaller --noconfirm --onefile --windowed --name KreskoFix ^
-  --collect-binaries zxingcpp --version-file "%~dp0version_info.txt" ^
+  --collect-binaries zxingcpp --collect-data sv_ttk --version-file "%~dp0version_info.txt" ^
   --exclude-module matplotlib --exclude-module scipy --exclude-module pandas --exclude-module pytest ^
   --distpath dist --workpath build --specpath build kreskofix.py || goto :err
 copy /y LICENSE dist\LICENSE.txt >nul

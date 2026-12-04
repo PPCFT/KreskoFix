@@ -19,6 +19,7 @@ zwykły czytnik nie radzi sobie z rysą przechodzącą przez środek kodu.
 | | |
 |---|---|
 | **Trzy tryby** | **Szybki** – tylko czytelne kody, ok. 0,5 s na zdjęcie 2000×1500 px. **Auto** (domyślny) – najpierw szybkie wyniki wszystkich zdjęć, potem w tle naprawa. **Odzyskiwanie** – od razu pełna naprawa uszkodzonych kodów. |
+| **Nowoczesne okno** | Motyw Windows 11 (jasny / ciemny wg systemu), kolorowe znaczniki statusów, duży podgląd, pasek stanu z postępem, liczbą kodów i czasem, skróty klawiszowe, odzyskiwanie kilku zaznaczonych zdjęć naraz. |
 | **Szybkość** | Kilka zdjęć naraz na wszystkich rdzeniach procesora (folder 16 zdjęć: ok. 40 s zamiast 160 s). |
 | **Odczyt** | Wszystkie popularne formaty: Code 39, Code 93, Code 128, EAN-8/13, UPC-A/E, ITF, Codabar, GS1 DataBar, QR Code, Micro QR, Data Matrix, Aztec, PDF417, MaxiCode i inne (silnik [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp)). |
 | **Naprawa 1D** | Code 39 i Code 128 z uszkodzeniami: rysy, brud, przetarcia, oderwane fragmenty etykiety. |

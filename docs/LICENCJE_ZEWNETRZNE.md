@@ -10,6 +10,7 @@ zawiera następujące komponenty:
 | OpenCV (opencv-python-headless) | Apache License 2.0 | https://opencv.org |
 | NumPy | BSD 3-Clause | https://numpy.org |
 | Pillow | MIT-CMU (HPND) | https://python-pillow.org |
+| sv-ttk (motyw okna „Sun Valley”) | MIT | https://github.com/rdbende/Sun-Valley-ttk-theme |
 | Tcl/Tk (tkinter) | licencja Tcl/Tk (BSD-podobna) | https://www.tcl.tk |
 | PyInstaller (bootloader) | GPL 2.0 z wyjątkiem dla bootloadera; pliki .exe można rozpowszechniać na dowolnej licencji | https://pyinstaller.org |
 

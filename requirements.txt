@@ -2,3 +2,4 @@ numpy>=1.26
 opencv-python-headless>=4.8
 pillow>=10.0
 zxing-cpp>=2.2
+sv-ttk>=2.6

@@ -15,7 +15,14 @@
   naprawa – wiersze zdjęcia są zastępowane jej wynikami. `--tryb auto` w wierszu poleceń.
 - **Kilka zdjęć naraz** w osobnych procesach (do 6, wszystkie rdzenie): folder 16 zdjęć w trybie
   odzyskiwania 39 s zamiast 157 s. `--procesy N`. Gdy procesów nie da się uruchomić – praca po kolei.
-- Menu prawego przycisku: **Odzyskaj ten plik** – pełna naprawa jednego zdjęcia.
+- Menu prawego przycisku: **Odzyskaj ten plik** – pełna naprawa jednego zdjęcia albo kilku
+  zaznaczonych naraz (Ctrl/Shift + klik, Ctrl+R).
+- **Nowy wygląd okna**: motyw sv-ttk w stylu Windows 11, jasny lub ciemny według ustawień systemu
+  (menu Widok), kolorowe znaczniki statusów przy wierszach (tekst w pełnym kontraście), opcje
+  zgrupowane w ramkach, większy podgląd, pasek stanu z postępem, liczbą kodów i czasem, opis
+  wybranego trybu, ostre czcionki przy skalowaniu ekranu.
+- Skróty klawiszowe: F5 Start, Esc Zatrzymaj, Ctrl+R odzyskaj zaznaczone, Enter kod PNG,
+  Ctrl+C kopiuj, Shift+F10 menu wiersza. Nowe menu **Praca** i **Widok**.
 - **Limit czasu** naprawy jednego zdjęcia (domyślnie 30 s, `--limit-czasu`), z uwagą w raporcie.
 - GitHub Actions: testy na Windows i Linux przy każdej zmianie oraz automatyczna budowa
   `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.

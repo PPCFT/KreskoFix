@@ -6,8 +6,8 @@
 python -m pytest -q
 ```
 
-Wynik po etapie 3 (przetwarzanie równoległe, tryb Auto): **226 testów zaliczonych**, 4 pominięte
-(razem 230), czas ok. 2 min.
+Wynik po etapie 4 (nowy wygląd okna): **229 testów zaliczonych**, 4 pominięte (razem 233),
+czas ok. 2,5 min.
 Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduje je w trybie Full ASCII.
 
 | Plik | Liczba | Co sprawdza |
@@ -20,6 +20,7 @@ Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduj
 | `test_datamatrix.py` | 60 | Data Matrix: ciało GF(256), Reed–Solomon z błędami i wymazaniami (200 losowych przypadków), przykład z ISO/IEC 16022, wszystkie 30 rozmiarów a zxing-cpp, tryby treści, ECI, GS1, dopełnienie, naprawa z wymazaniami, hipotezy dopełnienia i znanego fragmentu, odczyt częściowy, zdjęcia czyste i ze smugą, **brak błędnych „naprawionych”**, wklejanie |
 | `test_modes.py` | 23 | Tryb szybki: wszystkie 12 formatów, gruby kod 1D pod kątem, mały rozmyty QR, kilka kodów na zdjęciu, **nigdy „naprawiony”** (4 przypadki), uszkodzony kod czytany dopiero w trybie odzyskiwania, czas na dużym zdjęciu bez kodów, `--tryb` i kolumny Tryb/Czas w raporcie |
 | `test_speed.py` | 6 | Kody jeden nad drugim nie są sklejane w jeden obszar, profile wierszy (wersja wektorowa = wzorcowa), sito startu, zamalowanie odczytanych kodów, sito „L” Data Matrix, limit czasu (także `--limit-czasu`) |
+| `test_gui.py` | 3 | Okno: lista zdjęć ze znacznikami statusów, zaznaczanie kilku wierszy, przełączanie motywu jasny/ciemny, odzyskiwanie kilku zaznaczonych zdjęć po trybie szybkim (wyniki i `raport.csv` ze wszystkich zdjęć), `run_batch` z gotową listą bez raportu. Pomijane bez ekranu (Linux w CI). |
 | `test_batch.py` | 5 | Równolegle = po kolei (te same wyniki), tryb Auto (najpierw wszystkie wyniki szybkie, potem naprawa, raport z wynikami naprawy), przejście na pracę po kolei, gdy procesy nie działają, `--tryb auto`, `--procesy` |
 | `test_app.py` | 10 | Wybór folderu, podfolderów, jednego i wielu plików (bez duplikatów, z pominięciem folderu wyników), raport CSV, pliki wynikowe, zatrzymanie, podgląd, `--cli`, dane autora |
 

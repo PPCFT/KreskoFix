@@ -33,6 +33,18 @@ OUT_DEFAULT = '_naprawione_kody'
 TIME_LIMIT = 30          # domyślny limit czasu naprawy jednego zdjęcia [s] (0 = bez limitu)
 COLORS = {'czytelny': (0, 160, 0), 'naprawiony': (255, 140, 0), 'częściowy': (220, 0, 0)}
 
+# wygląd okna: znaczniki statusów i kolory motywów (jasny / ciemny)
+STATUS_DOT = {'czytelny': '#1a9e3a', 'naprawiony': '#e08a00', 'częściowy': '#d13438', 'błąd': '#d13438',
+              'brak kodów': '#8a8a8a', 'praca': '#0b74de', 'czeka': '#0b74de', 'oczekuje': '#8a8a8a',
+              'pominięty': '#8a8a8a'}
+HOLLOW = ('oczekuje', 'czeka', 'pominięty', 'brak kodów')
+THEMES = ('systemowy', 'jasny', 'ciemny')
+PALETTE = {
+    'light': dict(text='#1c1c1c', muted='#5c5c5c', box='#ffffff', canvas='#e8e8e8', empty='#5c5c5c',
+                  work_bg='#fff1c2', work_fg='#1c1c1c'),
+    'dark': dict(text='#e8e8e8', muted='#a8a8a8', box='#252525', canvas='#141414', empty='#a8a8a8',
+                 work_bg='#4d3d0a', work_fg='#ffffff')}
+
 
 # ------------------------------------------------------------- wejście ----
 
@@ -188,13 +200,15 @@ def _work(f, base, out_root, opts):
 
 
 def run_batch(paths, out_root, opts, log=print, on_row=None, on_progress=None, on_file=None, stop=None,
-              on_rows=None, workers=None):
+              on_rows=None, workers=None, items=None, report=True):
     """Przetwarza zdjęcia; tryb opts['tryb']: 'szybki', 'odzyskiwanie' albo 'auto'
     (najpierw szybki dla wszystkich zdjęć, potem odzyskiwanie – wiersze zdjęcia są zastępowane).
     Kilka zdjęć naraz w osobnych procesach (workers; None = automatycznie, 1 = po kolei).
     Zdarzenia: on_file(plik, etap) – start zdjęcia; on_rows(plik, wiersze, ostateczne);
-    on_row(wiersz) – każdy ostateczny wiersz; on_progress(i, n)."""
-    items = collect_inputs(paths, opts.get('recursive', False), out_root)
+    on_row(wiersz) – każdy ostateczny wiersz; on_progress(i, n).
+    items – gotowa lista (plik, katalog_bazowy) zamiast paths; report=False – bez zapisu raport.csv."""
+    if items is None:
+        items = collect_inputs(paths, opts.get('recursive', False), out_root)
     mode = opts.get('tryb', 'odzyskiwanie')
     if mode not in MODES:
         raise ValueError(f'nieznany tryb: {mode}')
@@ -293,9 +307,43 @@ def run_batch(paths, out_root, opts, log=print, on_row=None, on_progress=None, o
         if ex is not None:
             ex.shutdown(wait=True, cancel_futures=True)
     all_rows = [r for f, _ in items if f in final for r in final[f]]
-    rep = write_report(out_root, all_rows)
-    log(f'Gotowe w {time.time() - t0:.0f} s. Raport: {rep}')
+    if report:
+        rep = write_report(out_root, all_rows)
+        log(f'Gotowe w {time.time() - t0:.0f} s. Raport: {rep}')
+    else:
+        log(f'Gotowe w {time.time() - t0:.0f} s.')
     return all_rows
+
+
+def system_dark():
+    """Czy Windows używa ciemnego motywu aplikacji (Ustawienia → Personalizacja → Kolory)."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize') as k:
+            return winreg.QueryValueEx(k, 'AppsUseLightTheme')[0] == 0
+    except OSError:
+        return False
+
+
+def status_icon(status, size=12):
+    """Znacznik statusu do tabeli: pełne kółko (wynik), pusty pierścień (oczekuje/pominięty),
+    kwadrat (błąd). Zwraca obraz PIL RGBA."""
+    col = STATUS_DOT.get(status, '#8a8a8a')
+    k = size * 4
+    im = Image.new('RGBA', (k, k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    pad = k // 8
+    box = (pad, pad, k - pad, k - pad)
+    if status == 'błąd':
+        d.rounded_rectangle(box, radius=k // 6, fill=col)
+    elif status in HOLLOW:
+        d.ellipse(box, outline=col, width=max(3, k // 7))
+    else:
+        d.ellipse(box, fill=col)
+    return im.resize((size, size), Image.LANCZOS)
 
 
 def render_preview(src, rows, selected=None, max_side=1600):
@@ -325,14 +373,32 @@ def gui():
     from tkinter import filedialog, messagebox, ttk
     from PIL import ImageTk
 
+    try:                                   # ostre czcionki przy skalowaniu ekranu 125–200%
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
+    try:
+        import sv_ttk                      # motyw Windows 11 (MIT)
+    except ImportError:
+        sv_ttk = None
     root = tk.Tk()
     root.title(f'{APP_NAME} {VERSION} – {AUTHOR}')
-    root.geometry('1300x780')
-    root.minsize(900, 560)
+    ui = max(1.0, root.winfo_fpixels('1i') / 96)       # skala ekranu (1.0 = 100%)
+
+    def px(v):
+        return int(round(v * ui))
+    sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+    root.geometry(f'{min(px(1320), sw - 40)}x{min(px(820), sh - 80)}')
+    root.minsize(min(px(960), sw - 40), min(px(600), sh - 80))
     q = queue.Queue()
     stop = threading.Event()
     st = dict(thread=None, row_of={}, items={}, base_of={}, final=set(), spin={}, inputs=[], files=[],
-              photo=None, pimg=None, shown=None, mode='auto', nfiles=0, out='')
+              photo=None, pimg=None, shown=None, mode='auto', nfiles=0, out='', t0=None, elapsed=None,
+              pal=PALETTE['light'])
+    style = ttk.Style(root)
+    icons = {k: ImageTk.PhotoImage(status_icon(k, px(12))) for k in STATUS_DOT}
+    WAIT = 'czeka na odzyskiwanie'
 
     v_in = tk.StringVar()
     v_out = tk.StringVar()
@@ -342,6 +408,13 @@ def gui():
     v_known = tk.StringVar()
     v_mode = tk.StringVar(value='auto')
     v_status = tk.StringVar(value='Wybierz folder albo pliki ze zdjęciami.')
+    v_stats = tk.StringVar()
+    v_theme = tk.StringVar(value='systemowy')
+    MODE_INFO = {'szybki': 'tylko czytelne kody – ok. 0,5 s na zdjęcie',
+                 'auto': 'najpierw szybkie wyniki wszystkich zdjęć, potem naprawa w tle',
+                 'odzyskiwanie': 'od razu pełna naprawa uszkodzonych kodów'}
+    v_mode_info = tk.StringVar(value=MODE_INFO['auto'])
+    v_mode.trace_add('write', lambda *_: v_mode_info.set(MODE_INFO.get(v_mode.get(), '')))
 
     # ---- wybór wejścia
     def set_inputs(paths):
@@ -379,10 +452,12 @@ def gui():
         items = collect_inputs(st['inputs'], v_rec.get(), v_out.get())
         tree.delete(*tree.get_children())
         st['row_of'], st['items'], st['base_of'], st['final'], st['spin'] = {}, {}, {}, set(), {}
+        st['elapsed'] = None
         for f, base in items:
             r = dict(plik=os.path.relpath(f, base), nr='', format='', tresc='', status='oczekuje',
                      uwagi='', obraz='', src=f, polygon=None)
-            it = tree.insert('', 'end', values=tuple(r[c] for c in cols), tags=('oczekuje',))
+            it = tree.insert('', 'end')
+            paint(it, 'oczekuje', r)
             st['row_of'][it] = r
             st['items'][f] = [it]
             st['base_of'][f] = base
@@ -402,6 +477,17 @@ def gui():
     m_file.add_separator()
     m_file.add_command(label='Zakończ', command=root.destroy)
     mb.add_cascade(label='Plik', menu=m_file)
+    m_work = tk.Menu(mb, tearoff=0)
+    m_work.add_command(label='Start', command=lambda: start(), accelerator='F5')
+    m_work.add_command(label='Zatrzymaj', command=lambda: stop.set(), accelerator='Esc')
+    m_work.add_separator()
+    m_work.add_command(label='Odzyskaj zaznaczone zdjęcia (pełna naprawa)',
+                       command=lambda: recover_selected(), accelerator='Ctrl+R')
+    mb.add_cascade(label='Praca', menu=m_work)
+    m_view = tk.Menu(mb, tearoff=0)
+    for t_ in THEMES:
+        m_view.add_radiobutton(label=f'Motyw {t_}', value=t_, variable=v_theme, command=lambda: apply_theme())
+    mb.add_cascade(label='Widok', menu=m_view)
     m_help = tk.Menu(mb, tearoff=0)
 
     def show_help():
@@ -413,7 +499,9 @@ def gui():
             '   Odzyskiwanie – od razu pełna naprawa (kilka–kilkanaście sekund na zdjęcie).\n'
             '   Kilka zdjęć jest przetwarzanych naraz (wszystkie rdzenie procesora).\n'
             '3. Kliknij wiersz w tabeli, aby zobaczyć zdjęcie z zaznaczonym kodem.\n'
-            '   Dwuklik otwiera odtworzony kod (PNG), prawy klik – więcej opcji.\n\n'
+            '   Dwuklik lub Enter otwiera odtworzony kod (PNG), prawy klik – więcej opcji.\n'
+            '   Ctrl lub Shift + klik zaznacza kilka zdjęć; Ctrl+R odzyskuje zaznaczone.\n\n'
+            'Klawisze: F5 – Start, Esc – Zatrzymaj, Ctrl+C – kopiuj treść kodu.\n\n'
             'Data Matrix: nieczytelne bajty są pomijane i odtwarzane korekcją błędów.\n'
             'Jeśli znasz część treści (np. numer z nadruku obok kodu), wpisz ją w polu\n'
             '„Znane fragmenty” – zwiększa to szansę odtworzenia.\n\n'
@@ -429,7 +517,7 @@ def gui():
             f'Autor: {AUTHOR}\n© {YEAR} {AUTHOR}\n'
             f'Licencja: {LICENSE} (oprogramowanie open source)\n\n'
             'Wykorzystane biblioteki: zxing-cpp (Apache 2.0), OpenCV (Apache 2.0),\n'
-            'NumPy (BSD), Pillow (MIT-CMU), Python (PSF).'))
+            'NumPy (BSD), Pillow (MIT-CMU), sv-ttk (MIT), Python (PSF).'))
     m_help.add_command(label='Instrukcja', command=show_help, accelerator='F1')
     m_help.add_separator()
     m_help.add_command(label='O programie', command=show_about)
@@ -438,39 +526,55 @@ def gui():
     root.bind('<Control-o>', lambda e: pick_folder())
     root.bind('<Control-O>', lambda e: pick_files())
     root.bind('<F1>', lambda e: show_help())
+    root.bind('<F5>', lambda e: None if busy() else start())
+    root.bind('<Escape>', lambda e: stop.set() if busy() else None)
+    root.bind('<Control-r>', lambda e: recover_selected())
 
-    # ---- górny panel
-    frm = ttk.Frame(root, padding=8)
+    # ---- 1. zdjęcia i wyniki
+    frm = ttk.Frame(root, padding=(px(12), px(10), px(12), px(8)))
     frm.pack(fill='both', expand=True)
-    ttk.Label(frm, text='Zdjęcia:').grid(row=0, column=0, sticky='w')
-    e_in = ttk.Entry(frm, textvariable=v_in, state='readonly')
-    e_in.grid(row=0, column=1, sticky='ew', padx=4)
-    bx = ttk.Frame(frm)
-    bx.grid(row=0, column=2, sticky='e')
-    ttk.Button(bx, text='Folder…', command=pick_folder).pack(side='left')
-    ttk.Button(bx, text='Pliki…', command=pick_files).pack(side='left', padx=(4, 0))
-    ttk.Label(frm, text='Wyniki:').grid(row=1, column=0, sticky='w')
-    ttk.Entry(frm, textvariable=v_out).grid(row=1, column=1, sticky='ew', padx=4)
-    ttk.Button(frm, text='Wybierz…', command=pick_out).grid(row=1, column=2, sticky='ew')
-    opt = ttk.Frame(frm)
-    opt.grid(row=2, column=0, columnspan=3, sticky='w', pady=4)
-    ttk.Checkbutton(opt, text='Także podfoldery', variable=v_rec, command=refresh_pending).pack(side='left', padx=(0, 12))
-    ttk.Checkbutton(opt, text='Wklej naprawione kody w zdjęcie', variable=v_paste).pack(side='left', padx=(0, 12))
-    ttk.Checkbutton(opt, text='Zapisz podgląd z ramkami', variable=v_prev).pack(side='left')
-    ttk.Label(opt, text='   Znane fragmenty treści (Data Matrix, oddziel ;):').pack(side='left')
-    ttk.Entry(opt, textvariable=v_known, width=34).pack(side='left', padx=4)
+    frm.columnconfigure(0, weight=1)
+    frm.rowconfigure(3, weight=1)
+    g_in = ttk.LabelFrame(frm, text='Zdjęcia i wyniki', padding=(px(10), px(4), px(10), px(8)))
+    g_in.grid(row=0, column=0, sticky='ew')
+    g_in.columnconfigure(1, weight=1)
+    ttk.Label(g_in, text='Zdjęcia:').grid(row=0, column=0, sticky='w')
+    e_in = ttk.Entry(g_in, textvariable=v_in, state='readonly')
+    e_in.grid(row=0, column=1, sticky='ew', padx=px(8), pady=px(3))
+    ttk.Button(g_in, text='Folder…', command=pick_folder).grid(row=0, column=2, sticky='ew')
+    ttk.Button(g_in, text='Pliki…', command=pick_files).grid(row=0, column=3, sticky='ew', padx=(px(6), 0))
+    ttk.Label(g_in, text='Wyniki:').grid(row=1, column=0, sticky='w')
+    ttk.Entry(g_in, textvariable=v_out).grid(row=1, column=1, sticky='ew', padx=px(8), pady=px(3))
+    ttk.Button(g_in, text='Wybierz…', command=pick_out).grid(row=1, column=2, sticky='ew')
+    ttk.Button(g_in, text='Otwórz', command=lambda: open_out()).grid(row=1, column=3, sticky='ew',
+                                                                    padx=(px(6), 0))
 
+    # ---- 2. opcje
+    g_opt = ttk.LabelFrame(frm, text='Opcje', padding=(px(10), px(4), px(10), px(8)))
+    g_opt.grid(row=1, column=0, sticky='ew', pady=(px(8), 0))
+    g_opt.columnconfigure(4, weight=1)
+    ttk.Checkbutton(g_opt, text='Także podfoldery', variable=v_rec,
+                    command=refresh_pending).grid(row=0, column=0, sticky='w', padx=(0, px(16)))
+    ttk.Checkbutton(g_opt, text='Wklej naprawione kody w zdjęcie',
+                    variable=v_paste).grid(row=0, column=1, sticky='w', padx=(0, px(16)))
+    ttk.Checkbutton(g_opt, text='Zapisz podgląd z ramkami',
+                    variable=v_prev).grid(row=0, column=2, sticky='w', padx=(0, px(16)))
+    ttk.Label(g_opt, text='Znane fragmenty treści:').grid(row=0, column=3, sticky='e', padx=(px(8), px(8)))
+    ttk.Entry(g_opt, textvariable=v_known).grid(row=0, column=4, sticky='ew')
+    ttk.Label(g_opt, text='np. numer z nadruku obok Data Matrix; kilka – oddziel średnikiem',
+              style='Hint.TLabel').grid(row=1, column=4, sticky='w', pady=(px(2), 0))
+
+    # ---- 3. tryb i start
     bar = ttk.Frame(frm)
-    bar.grid(row=3, column=0, columnspan=3, sticky='ew', pady=4)
-    ttk.Label(bar, text='Tryb:').pack(side='left')
-    for val, txt in (('szybki', 'Szybki'), ('auto', 'Auto (szybki, potem naprawa)'),
-                     ('odzyskiwanie', 'Odzyskiwanie')):
-        ttk.Radiobutton(bar, text=txt, value=val, variable=v_mode).pack(side='left', padx=(4, 4))
-    ttk.Frame(bar, width=12).pack(side='left')
-    b_start = ttk.Button(bar, text='▶  Start')
-    b_start.pack(side='left')
+    bar.grid(row=2, column=0, sticky='ew', pady=px(10))
+    ttk.Label(bar, text='Tryb:', style='Strong.TLabel').pack(side='left', padx=(0, px(10)))
+    for val, txt in (('szybki', 'Szybki'), ('auto', 'Auto'), ('odzyskiwanie', 'Odzyskiwanie')):
+        ttk.Radiobutton(bar, text=txt, value=val, variable=v_mode).pack(side='left', padx=(0, px(14)))
+    ttk.Label(bar, textvariable=v_mode_info, style='Hint.TLabel').pack(side='left', padx=(px(4), 0))
     b_stop = ttk.Button(bar, text='■  Zatrzymaj', state='disabled', command=stop.set)
-    b_stop.pack(side='left', padx=4)
+    b_stop.pack(side='right')
+    b_start = ttk.Button(bar, text='▶  Start', style='Accent.TButton', width=12)
+    b_start.pack(side='right', padx=(0, px(8)))
 
     def open_out():
         d = v_out.get()
@@ -478,52 +582,97 @@ def gui():
             os.startfile(d)
         else:
             messagebox.showinfo(APP_NAME, 'Folder wyników jeszcze nie istnieje.')
-    ttk.Button(bar, text='Otwórz folder wyników', command=open_out).pack(side='left', padx=4)
-    pb = ttk.Progressbar(bar, mode='determinate')
-    pb.pack(side='left', fill='x', expand=True, padx=8)
-    ttk.Label(frm, textvariable=v_status).grid(row=4, column=0, columnspan=3, sticky='w')
 
-    # ---- środek: tabela | podgląd
+    # ---- 4. tabela i dziennik | podgląd
     hpan = ttk.PanedWindow(frm, orient='horizontal')
-    hpan.grid(row=5, column=0, columnspan=3, sticky='nsew', pady=(4, 0))
+    hpan.grid(row=3, column=0, sticky='nsew')
     left = ttk.PanedWindow(hpan, orient='vertical')
     cols = ('plik', 'nr', 'format', 'tresc', 'status', 'uwagi')
     heads = ('Plik', 'Nr', 'Format', 'Treść kodu', 'Status', 'Uwagi')
-    widths = (150, 32, 85, 220, 80, 300)
+    widths = (160, 34, 95, 220, 130, 280)
     tf = ttk.Frame(left)
-    tree = ttk.Treeview(tf, columns=cols, show='headings', selectmode='browse')
+    tree = ttk.Treeview(tf, columns=cols, show='tree headings', selectmode='extended')
+    tree.heading('#0', text='')
+    tree.column('#0', width=px(34), minwidth=px(34), stretch=False, anchor='center')
     for c, h, w in zip(cols, heads, widths):
-        tree.heading(c, text=h)
-        tree.column(c, width=w, anchor='w', stretch=(c in ('tresc', 'uwagi')))
+        tree.heading(c, text=h, anchor='w')
+        tree.column(c, width=px(w), minwidth=px(30), anchor='w', stretch=(c in ('tresc', 'uwagi')))
     sb = ttk.Scrollbar(tf, orient='vertical', command=tree.yview)
     tree.configure(yscrollcommand=sb.set)
-    tree.pack(side='left', fill='both', expand=True)
     sb.pack(side='right', fill='y')
-    for tag, col in (('czytelny', '#0a7d00'), ('naprawiony', '#c46a00'), ('częściowy', '#c00000'),
-                     ('błąd', '#c00000'), ('brak kodów', '#777777'), ('oczekuje', '#555555'),
-                     ('pominięty', '#999999')):
-        tree.tag_configure(tag, foreground=col)
-    tree.tag_configure('praca', foreground='#0b57d0', background='#fff4cc')
-    tree.tag_configure('czeka', foreground='#0b57d0')
-    left.add(tf, weight=3)
-    log_box = tk.Text(left, height=7, wrap='none', font=('Consolas', 9))
-    left.add(log_box, weight=1)
-    hpan.add(left, weight=3)
+    tree.pack(side='left', fill='both', expand=True)
+    left.add(tf, weight=4)
+    lf = ttk.Frame(left, padding=(0, px(6), 0, 0))
+    log_box = tk.Text(lf, height=6, wrap='none', font=('Consolas', 9), relief='flat', borderwidth=0,
+                      padx=px(6), pady=px(4))
+    lsb = ttk.Scrollbar(lf, orient='vertical', command=log_box.yview)
+    log_box.configure(yscrollcommand=lsb.set)
+    lsb.pack(side='right', fill='y')
+    log_box.pack(side='left', fill='both', expand=True)
+    left.add(lf, weight=1)
+    hpan.add(left, weight=1)
 
-    right = ttk.Frame(hpan)
-    ttk.Label(right, text='Podgląd zdjęcia', font=('Segoe UI', 9, 'bold')).pack(anchor='w')
-    canvas = tk.Canvas(right, background='#2b2b2b', highlightthickness=0)
+    right = ttk.Frame(hpan, padding=(px(12), 0, 0, 0))
+    ttk.Label(right, text='Podgląd zdjęcia', style='Strong.TLabel').pack(anchor='w', pady=(0, px(4)))
+    canvas = tk.Canvas(right, highlightthickness=0, borderwidth=0)
     canvas.pack(fill='both', expand=True)
-    code_lbl = ttk.Label(right)
-    code_lbl.pack(fill='x', pady=(4, 0))
+    code_lbl = ttk.Label(right, anchor='center')
+    code_lbl.pack(fill='x', pady=(px(6), 0))
     v_cap = tk.StringVar()
-    ttk.Label(right, textvariable=v_cap, wraplength=480).pack(anchor='w')
-    hpan.add(right, weight=2)
+    cap_lbl = ttk.Label(right, textvariable=v_cap, wraplength=px(480))
+    cap_lbl.pack(anchor='w', pady=(px(4), 0))
+    right.bind('<Configure>', lambda e: cap_lbl.configure(wraplength=max(px(120), e.width - px(16))))
+    hpan.add(right, weight=1)
 
-    ttk.Label(frm, text=f'{APP_NAME} {VERSION}  ·  autor: {AUTHOR}  ·  licencja {LICENSE}',
-              foreground='#777777').grid(row=6, column=0, columnspan=3, sticky='e', pady=(4, 0))
-    frm.columnconfigure(1, weight=1)
-    frm.rowconfigure(5, weight=1)
+    # ---- 5. pasek stanu: postęp, liczba kodów, czas
+    sbar = ttk.Frame(frm)
+    sbar.grid(row=4, column=0, sticky='ew', pady=(px(8), 0))
+    pb = ttk.Progressbar(sbar, mode='determinate', length=px(200))
+    pb.pack(side='left')
+    ttk.Label(sbar, textvariable=v_status).pack(side='left', padx=(px(10), 0))
+    ttk.Label(sbar, textvariable=v_stats, style='Strong.TLabel').pack(side='right')
+
+    def paint(it, status, r=None):
+        """Wiersz tabeli: znacznik statusu i kolory; r – nowe wartości wiersza."""
+        key = 'czeka' if status == WAIT else status
+        kw = dict(tags=(key,), image=icons.get(key, icons['oczekuje']))
+        if r is not None:
+            kw['values'] = tuple(r[c] for c in cols)
+        tree.item(it, **kw)
+
+    def apply_theme():
+        dark = v_theme.get() == 'ciemny' or (v_theme.get() == 'systemowy' and system_dark())
+        if sv_ttk is not None:
+            try:
+                sv_ttk.set_theme('dark' if dark else 'light', root)
+            except Exception:
+                dark = False
+        else:
+            dark = False
+        p_ = st['pal'] = PALETTE['dark' if dark else 'light']
+        strong = 'SunValleyBodyStrongFont' if sv_ttk is not None else 'TkHeadingFont'
+        style.configure('Hint.TLabel', foreground=p_['muted'])
+        style.configure('Strong.TLabel', font=strong)
+        style.configure('Treeview', rowheight=px(26))
+        style.layout('Treeview.Item', [      # bez strzałki rozwijania – tylko znacznik statusu
+            ('Treeitem.padding', {'sticky': 'nswe', 'children': [
+                ('Treeitem.image', {'side': 'left', 'sticky': ''}),
+                ('Treeitem.focus', {'side': 'left', 'sticky': '', 'children': [
+                    ('Treeitem.text', {'side': 'left', 'sticky': ''})]})]})])
+        for tag in ('oczekuje', 'pominięty', 'brak kodów', 'czeka'):
+            tree.tag_configure(tag, foreground=p_['muted'], background='')
+        tree.tag_configure('praca', foreground=p_['work_fg'], background=p_['work_bg'])
+        log_box.configure(background=p_['box'], foreground=p_['text'], insertbackground=p_['text'],
+                          selectbackground='#0b74de', selectforeground='#ffffff')
+        canvas.configure(background=p_['canvas'])
+        try:                               # pasek tytułu okna w kolorze motywu (Windows 11)
+            import ctypes
+            hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
+            val = ctypes.c_int(1 if dark else 0)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+        except Exception:
+            pass
+        draw_canvas()
 
     # ---- podgląd
     def sel_row():
@@ -538,7 +687,9 @@ def gui():
         im = st['pimg']
         if im is None:
             canvas.create_text(canvas.winfo_width() // 2, canvas.winfo_height() // 2,
-                               text='Wybierz zdjęcie z listy', fill='#bbbbbb')
+                               text='Wybierz folder albo pliki ze zdjęciami (Ctrl+O)\n'
+                                    'i kliknij wiersz, aby zobaczyć podgląd.',
+                               fill=st['pal']['empty'], justify='center')
             return
         cw, ch = max(canvas.winfo_width(), 50), max(canvas.winfo_height(), 50)
         s = min(cw / im.width, ch / im.height)
@@ -584,11 +735,12 @@ def gui():
         if r and r.get('obraz') and os.path.exists(r['obraz']):
             os.startfile(r['obraz'])
 
-    def copy_text():
-        r = sel_row()
-        if r:
+    def copy_text(_e=None):
+        texts = [st['row_of'][it]['tresc'] for it in tree.selection()
+                 if it in st['row_of'] and st['row_of'][it]['tresc']]
+        if texts:
             root.clipboard_clear()
-            root.clipboard_append(r['tresc'])
+            root.clipboard_append('\n'.join(texts))
 
     def open_photo():
         r = sel_row()
@@ -598,16 +750,36 @@ def gui():
     menu.add_command(label='Otwórz odtworzony kod (PNG)', command=open_code)
     menu.add_command(label='Otwórz oryginalne zdjęcie', command=open_photo)
     menu.add_separator()
-    menu.add_command(label='Odzyskaj ten plik (pełna naprawa)', command=lambda: recover_one())
+    menu.add_command(label='Odzyskaj ten plik (pełna naprawa)', command=lambda: recover_selected())
+    i_recover = menu.index('end')
     tree.bind('<Double-1>', open_code)
+    tree.bind('<Return>', open_code)
+    tree.bind('<Control-c>', copy_text)
+    tree.bind('<Control-a>', lambda e: (tree.selection_set(tree.get_children()), 'break')[1])
+
+    def show_menu(x, y):
+        n = len(sel_srcs())
+        menu.entryconfigure(i_recover, label='Odzyskaj ten plik (pełna naprawa)' if n <= 1
+                            else f'Odzyskaj zaznaczone pliki: {n} (pełna naprawa)')
+        menu.tk_popup(x, y)
 
     def popup(e):
         it = tree.identify_row(e.y)
         if it:
+            if it not in tree.selection():
+                tree.selection_set(it)
             tree.focus(it)
-            tree.selection_set(it)
-            menu.tk_popup(e.x_root, e.y_root)
+            show_menu(e.x_root, e.y_root)
+
+    def key_popup(_e=None):                   # Shift+F10 / klawisz menu
+        it = tree.focus()
+        if it:
+            bb = tree.bbox(it) or (0, 0, 0, 0)
+            show_menu(tree.winfo_rootx() + px(40), tree.winfo_rooty() + bb[1] + bb[3])
+        return 'break'
     tree.bind('<Button-3>', popup)
+    tree.bind('<Shift-F10>', key_popup)
+    tree.bind('<App>', key_popup)
 
     # ---- praca w tle
     def log(s):
@@ -647,38 +819,57 @@ def gui():
         b_stop.configure(state='normal')
         pb['value'] = 0
         st['mode'], st['nfiles'], st['out'] = v_mode.get(), len(st['items']), out
+        st['t0'], st['elapsed'] = time.time(), None
         v_status.set('Przetwarzanie…')
         st['thread'] = threading.Thread(target=worker, args=(list(st['inputs']), out, opts_now(v_mode.get())),
                                         daemon=True)
         st['thread'].start()
     b_start.configure(command=start)
 
-    def recover_one():
-        """Pełna naprawa jednego zdjęcia (np. po trybie szybkim)."""
-        r = sel_row()
-        if not r:
+    def sel_srcs():
+        """Zdjęcia zaznaczonych wierszy (bez powtórzeń, w kolejności tabeli)."""
+        out, seen = [], set()
+        for it in tree.selection():
+            r = st['row_of'].get(it)
+            if r and r['src'] not in seen:
+                seen.add(r['src'])
+                out.append(r['src'])
+        return out
+
+    def recover_selected():
+        """Pełna naprawa zaznaczonych zdjęć (np. po trybie szybkim), kilka naraz."""
+        srcs = sel_srcs()
+        if not srcs:
             return
         if busy():
             messagebox.showinfo(APP_NAME, 'Poczekaj na zakończenie bieżącej pracy albo ją zatrzymaj.')
             return
-        src = r['src']
-        base = st['base_of'].get(src, os.path.dirname(src))
+        items = [(f, st['base_of'].get(f, os.path.dirname(f))) for f in srcs]
         out = v_out.get().strip() or default_out(st['inputs'])
         v_out.set(out)
         st['out'] = out
+        stop.clear()
+        st['mode'], st['nfiles'] = 'odzyskiwanie', len(items)
+        st['t0'], st['elapsed'] = time.time(), None
+        pb['value'] = 0
+        opts = opts_now('odzyskiwanie')       # zmienne Tk czytamy w wątku okna, nie w wątku pracy
 
         def job():
-            q.put(('file', (src, 'odzyskiwanie')))
-            f, rows, logs = _work(src, base, out, opts_now('odzyskiwanie'))
-            for line in [f'Odzyskiwanie: {os.path.relpath(src, base)}'] + logs:
-                q.put(('log', line))
-            q.put(('rows', (f, rows, True)))
-            q.put(('one_done', None))
+            try:
+                run_batch([f for f, _ in items], out, opts, log, items=items, report=False,
+                          on_progress=lambda i, n: q.put(('prog', (i, n))),
+                          on_file=lambda f, ph: q.put(('file', (f, ph))),
+                          on_rows=lambda f, rows, fin: q.put(('rows', (f, rows, fin))), stop=stop)
+            except Exception as e:
+                log('BŁĄD: ' + str(e))
+                log(traceback.format_exc())
+            q.put(('one_done', len(items)))
         b_start.configure(state='disabled')
+        b_stop.configure(state='normal')
+        v_status.set(f'Odzyskiwanie zaznaczonych zdjęć: {len(items)}…')
         st['thread'] = threading.Thread(target=job, daemon=True)
         st['thread'].start()
 
-    WAIT = 'czeka na odzyskiwanie'
 
     def set_file_rows(src, rows, final):
         """Zastępuje wiersze zdjęcia nowymi wynikami (w trybie Auto najpierw szybkimi)."""
@@ -698,36 +889,45 @@ def gui():
         st['spin'].pop(first, None)
         new = []
         for k, r in enumerate(disp):
-            tag = 'czeka' if r['status'] == WAIT else r['status']
-            if k == 0:
-                it = first
-                tree.item(it, values=tuple(r[c] for c in cols), tags=(tag,))
-            else:
-                it = tree.insert('', tree.index(new[-1]) + 1, values=tuple(r[c] for c in cols), tags=(tag,))
+            it = first if k == 0 else tree.insert('', tree.index(new[-1]) + 1)
+            paint(it, r['status'], r)
             st['row_of'][it] = r
             new.append(it)
         st['items'][src] = new
         if final:
             st['final'].add(src)
         if was_sel or not tree.focus():
-            tree.selection_set(first)
+            if len(tree.selection()) <= 1:       # nie psuj zaznaczenia kilku wierszy
+                tree.selection_set(first)
             tree.focus(first)
         if sel_row() and sel_row()['src'] == src:
             show_preview()                    # odśwież ramki na oglądanym zdjęciu
 
-    def mark_skipped():
+    def mark_skipped(only_working=False):
         for it in list(st['row_of']):
             r = st['row_of'][it]
-            if tree.exists(it) and (r['status'] in ('oczekuje', WAIT) or it in st['spin']):
+            if tree.exists(it) and (it in st['spin'] or
+                                    (not only_working and r['status'] in ('oczekuje', WAIT))):
                 r['status'] = 'pominięty'
                 tree.set(it, 'status', 'pominięty')
-                tree.item(it, tags=('pominięty',))
+                paint(it, 'pominięty')
         st['spin'].clear()
 
-    def summary():
+    def update_stats():
         rows = all_rows()
         cnt = {s_: sum(1 for r in rows if r['status'] == s_) for s_ in ('czytelny', 'naprawiony', 'częściowy')}
-        return (f"Czytelne: {cnt['czytelny']}, naprawione: {cnt['naprawiony']}, częściowe: {cnt['częściowy']}.")
+        n = sum(cnt.values())
+        t = st['elapsed'] if st['elapsed'] is not None else (time.time() - st['t0'] if st['t0'] else None)
+        txt = (f"Kody: {n}  ·  czytelne {cnt['czytelny']}  ·  naprawione {cnt['naprawiony']}  ·  "
+               f"częściowe {cnt['częściowy']}") if n or st['t0'] else ''
+        if t is not None:
+            txt += f'  ·  czas {t:.0f} s'
+        if v_stats.get() != txt:
+            v_stats.set(txt)
+
+    def finish_timer():
+        if st['t0']:
+            st['elapsed'] = time.time() - st['t0']
 
     def poll():
         try:
@@ -745,7 +945,7 @@ def gui():
                         label = 'odzyskiwanie…' if phase == 'odzyskiwanie' else 'przetwarzanie…'
                         st['spin'][it] = (label, time.time())
                         tree.set(it, 'status', label)
-                        tree.item(it, tags=('praca',))
+                        paint(it, 'praca')
                         tree.see(it)
                 elif kind == 'rows':
                     set_file_rows(*val)
@@ -756,26 +956,30 @@ def gui():
                     nf = max(1, st['nfiles'])
                     if st['mode'] == 'auto':
                         if i <= nf:
-                            v_status.set(f'Etap 1 z 2 (szybki odczyt): {i} z {nf} zdjęć')
+                            v_status.set(f'Etap 1 z 2 – szybki odczyt: {i} z {nf} zdjęć')
                         else:
-                            v_status.set(f'Etap 2 z 2 (naprawa): {i - nf} z {nf} zdjęć.  '
-                                         f'Wyniki szybkie są już w tabeli. ' + summary())
+                            v_status.set(f'Etap 2 z 2 – naprawa: {i - nf} z {nf} zdjęć '
+                                         '(wyniki szybkie są już w tabeli)')
                     else:
                         v_status.set(f'Przetworzono {i} z {n} zdjęć')
                 elif kind == 'done':
                     b_start.configure(state='normal')
                     b_stop.configure(state='disabled')
                     mark_skipped()
-                    v_status.set('Gotowe. ' + summary() + '  Kliknij wiersz → podgląd, dwuklik → kod PNG, '
-                                 'prawy klik → więcej (np. „Odzyskaj ten plik”).')
+                    finish_timer()
+                    v_status.set('Gotowe. Dwuklik – kod PNG, prawy klik – więcej opcji.')
                     show_preview()
                 elif kind == 'one_done':
                     b_start.configure(state='normal')
+                    b_stop.configure(state='disabled')
+                    mark_skipped(only_working=True)
+                    finish_timer()
                     try:
                         write_report(st['out'], all_rows())
                     except OSError as e:
                         log_box.insert('end', f'Nie można zapisać raportu: {e}\n')
-                    v_status.set('Gotowe (odzyskiwanie jednego zdjęcia). ' + summary())
+                    v_status.set('Gotowe – odzyskiwanie zaznaczonych zdjęć: ' + str(val) +
+                                 ('.' if not stop.is_set() else ' (zatrzymano).'))
         except queue.Empty:
             pass
         for it, (label, t) in list(st['spin'].items()):   # licznik czasu przy zdjęciach w pracy
@@ -783,7 +987,15 @@ def gui():
                 tree.set(it, 'status', f'{label} {time.time() - t:.0f} s')
             else:
                 st['spin'].pop(it, None)
+        update_stats()
         root.after(100, poll)
+    apply_theme()
+
+    def first_sash(e):                     # większy podgląd: tabela 56%, podgląd 44% szerokości
+        if e.width > 200 and not st.get('sash'):
+            st['sash'] = True
+            hpan.sashpos(0, int(e.width * 0.56))
+    hpan.bind('<Configure>', first_sash, add='+')
     poll()
 
     log_box.insert('end', f'{APP_NAME} {VERSION} – autor: {AUTHOR}, licencja {LICENSE}\n'
