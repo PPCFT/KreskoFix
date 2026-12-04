@@ -6,7 +6,7 @@
 python -m pytest -q
 ```
 
-Wynik dla wersji 2.0.0: **190 testów zaliczonych**, 4 pominięte (razem 194), czas ok. 2 min.
+Wynik po dodaniu trybu szybkiego: **215 testów zaliczonych**, 4 pominięte (razem 219), czas ok. 2 min.
 Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduje je w trybie Full ASCII.
 
 | Plik | Liczba | Co sprawdza |
@@ -17,7 +17,29 @@ Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduj
 | `test_formats.py` | 16 | Odczyt 12 formatów (QR, Data Matrix, Aztec, PDF417, EAN-13/8, UPC-A, ITF, Code 93, Codabar, Code 128/39) na obróconych zdjęciach, kilka kodów na jednym zdjęciu, odwrócone kolory, gruby kod 1D pod kątem 50° i mały rozmyty QR na dużym zdjęciu z tłem |
 | `test_repair.py` | 30 | Naprawa mocno uszkodzonych Code 39 i Code 128, **brak błędnych „naprawionych”** (12 losowych przypadków), VIN, obrót 45°, puste zdjęcie, wklejanie, brak „widm” w środku kodu, strefa ciszy |
 | `test_datamatrix.py` | 60 | Data Matrix: ciało GF(256), Reed–Solomon z błędami i wymazaniami (200 losowych przypadków), przykład z ISO/IEC 16022, wszystkie 30 rozmiarów a zxing-cpp, tryby treści, ECI, GS1, dopełnienie, naprawa z wymazaniami, hipotezy dopełnienia i znanego fragmentu, odczyt częściowy, zdjęcia czyste i ze smugą, **brak błędnych „naprawionych”**, wklejanie |
+| `test_modes.py` | 23 | Tryb szybki: wszystkie 12 formatów, gruby kod 1D pod kątem, mały rozmyty QR, kilka kodów na zdjęciu, **nigdy „naprawiony”** (4 przypadki), uszkodzony kod czytany dopiero w trybie odzyskiwania, czas na dużym zdjęciu bez kodów, `--tryb` i kolumny Tryb/Czas w raporcie |
 | `test_app.py` | 10 | Wybór folderu, podfolderów, jednego i wielu plików (bez duplikatów, z pominięciem folderu wyników), raport CSV, pliki wynikowe, zatrzymanie, podgląd, `--cli`, dane autora |
+
+## Szybkość trybów
+
+```bash
+python tools/benchmark_speed.py
+```
+
+Syntetyczne zdjęcia 2000×1500 px z tłem (bez prawdziwych danych), najlepszy z 3 pomiarów
+(tryb szybki), komputer 32-wątkowy:
+
+| Zdjęcie | Szybki | Odzyskiwanie |
+|---|---|---|
+| czytelny QR | 0,38 s (czytelny) | 1,47 s (czytelny) |
+| czytelny Code 128 | 0,41 s (czytelny) | 1,47 s (czytelny) |
+| Code 39 pod kątem 50° | 0,40 s (czytelny) | 1,52 s (czytelny) |
+| mały rozmyty QR | 0,50 s (czytelny) | 2,26 s (czytelny) |
+| uszkodzony Code 39 | 0,71 s (nie znaleziono) | 2,81 s (naprawiony) |
+| bez kodów | 0,55 s | 1,46 s |
+
+Na prawdziwych zdjęciach z kodami czytelnymi tryb szybki zajmuje ok. 0,6 s, a tryb odzyskiwania
+10–27 s (naprawa i szukanie Data Matrix w miejscach bez kodu).
 
 ## Benchmark skuteczności
 

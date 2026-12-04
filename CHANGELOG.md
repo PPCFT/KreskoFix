@@ -2,6 +2,11 @@
 
 ## Niewydane
 ### Dodane
+- **Tryb szybki**: tylko odczyt czytelnych kodów, ok. 0,5 s na zdjęcie 2000×1500 px zamiast
+  10–27 s. Przełącznik w oknie (Szybki / Odzyskiwanie), w wierszu poleceń `--tryb szybki`.
+- Raport CSV: kolumny **Tryb** i **Czas [s]**.
+- Równoległe odczyty wycinków (pula wątków) także w trybie odzyskiwania.
+- `tools/benchmark_speed.py` – pomiar szybkości obu trybów.
 - GitHub Actions: testy na Windows i Linux przy każdej zmianie oraz automatyczna budowa
   `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.
 - Kontrola spójności numeru wersji (`tools/check_version.py`).

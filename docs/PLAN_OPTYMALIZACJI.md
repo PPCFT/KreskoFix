@@ -95,7 +95,7 @@ Okno jest zbudowane na tkinter/ttk z domyślnym motywem. Plan zmian:
 
 | Etap | Zakres | Efekt |
 |---|---|---|
-| 1 | `detect_regions` raz, schodkowy tryb szybki, `--tryb` w CLI, testy, benchmark | szybki odczyt czytelnych kodów |
+| 1 ✅ | `detect_regions` raz, schodkowy tryb szybki, `--tryb` w CLI, testy, benchmark | szybki odczyt czytelnych kodów: **0,4–0,7 s** na zdjęcie (było 10–27 s) |
 | 2 | Pokrycie obszarów, limit i kolejność prób naprawy, odrzucanie Data Matrix, budżet czasu | odzyskiwanie 30–50% szybsze |
 | 3 | Pula procesów, tryb Auto, przełącznik w GUI, „Odzyskaj ten plik”, kolumny w CSV | szybkie foldery, wygodna praca |
 | 4 | Nowy wygląd okna: ocena projektu, motyw sv-ttk, kolorowe statusy, większy podgląd, pasek postępu, zrzuty przed/po | nowoczesne, czytelne okno |

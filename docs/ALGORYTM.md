@@ -1,7 +1,8 @@
 # Opis algorytmu
 
 Cały silnik jest w pliku `barcode_repair.py`. Przetwarzanie jednego zdjęcia (`process()`) składa się
-z pięciu etapów.
+z pięciu etapów. W trybie **szybkim** (`mode='szybki'`) wykonywany jest tylko odczyt
+(`read_fast`, opis niżej), bez naprawy.
 
 ## 1. Zwykły odczyt (`read_standard`)
 
@@ -17,6 +18,19 @@ Biblioteka zxing-cpp czyta wszystkie formaty w kilku wariantach obrazu:
 Położenie kodów z obrotów i wycinków jest przeliczane z powrotem na współrzędne zdjęcia.
 
 Odczyty są deduplikowane po parze (format, treść). Kody odczytane tutaj dostają status **czytelny**.
+
+### Tryb szybki (`read_fast`)
+
+Odczyt czytelnych kodów w ułamku sekundy, schodkami:
+1. całe zdjęcie: oryginał (z odwróconymi kolorami) i CLAHE z odszumianiem – równolegle z
+   tanim wykrywaniem obszarów (`detect_regions` w skali ≤1000 px, 2 skale) i czworokątów 2D,
+2. tylko obszary, których **nie pokrywa** już odczytany kod: obszar 1D jest obracany do poziomu
+   (kąt z wykrywania), powiększany i czytany samymi formatami 1D; czworokąt 2D – powiększony wycinek,
+   w razie potrzeby wyostrzony (do 20 obszarów i 20 czworokątów),
+3. gdy nic nie znaleziono: obroty ±30°/±60° i powiększenie 2× całego zdjęcia.
+
+Odczyty wycinków idą równolegle w puli wątków (`_pool`): zxing-cpp i OpenCV zwalniają GIL.
+Wszystkie wyniki mają status **czytelny**.
 
 ## 2. Wykrywanie obszarów kodów (`detect_regions`)
 

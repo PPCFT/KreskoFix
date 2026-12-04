@@ -18,6 +18,7 @@ zwykły czytnik nie radzi sobie z rysą przechodzącą przez środek kodu.
 
 | | |
 |---|---|
+| **Dwa tryby** | **Szybki** – tylko czytelne kody, ok. 0,5 s na zdjęcie 2000×1500 px. **Odzyskiwanie** – także naprawa uszkodzonych kodów (kilka–kilkanaście sekund). |
 | **Odczyt** | Wszystkie popularne formaty: Code 39, Code 93, Code 128, EAN-8/13, UPC-A/E, ITF, Codabar, GS1 DataBar, QR Code, Micro QR, Data Matrix, Aztec, PDF417, MaxiCode i inne (silnik [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp)). |
 | **Naprawa 1D** | Code 39 i Code 128 z uszkodzeniami: rysy, brud, przetarcia, oderwane fragmenty etykiety. |
 | **Naprawa Data Matrix** | Nieczytelne moduły są pomijane (wymazania), a brakujące bajty odtwarzane korekcją Reed–Solomona. Pomagają przewidywalne bajty dopełnienia i znane fragmenty treści (np. numer z nadruku). Gdy się nie da – odczyt częściowy z `?`. |
@@ -68,6 +69,7 @@ python kreskofix.py --cli zdjecia/        # tryb wsadowy
 ### Wiersz poleceń
 ```
 KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery] [--znane "tekst1;tekst2"]
+              [--tryb szybki|odzyskiwanie]
 KreskoFix.exe --version
 ```
 

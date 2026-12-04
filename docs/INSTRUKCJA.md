@@ -52,6 +52,17 @@ podfolderów, więc wyniki nie są przetwarzane ponownie.
   zmniejsza liczbę niewiadomych. Wynik jest przyjęty tylko wtedy, gdy korekcja błędów go potwierdza,
   więc błędny fragment nie zepsuje odczytu (najwyżej nie pomoże).
 
+### Tryb pracy
+Przełącznik obok przycisku **Start**:
+
+| Tryb | Co robi | Czas na zdjęcie (2000×1500 px) |
+|---|---|---|
+| **Szybki** | Odczytuje tylko czytelne kody (także pod kątem, małe i lekko rozmyte). Nie naprawia uszkodzonych. | ok. 0,5 s |
+| **Odzyskiwanie** | Wszystko to, co szybki, oraz naprawa uszkodzonych Code 39, Code 128 i Data Matrix. | kilka–kilkanaście sekund |
+
+Gdy masz dużo zdjęć z czytelnymi kodami, użyj trybu **szybkiego**. Zdjęcia, na których tryb szybki
+nie znalazł kodu (uwaga *„spróbuj trybu odzyskiwania”*), sprawdź potem w trybie **odzyskiwania**.
+
 ### Start i praca
 **▶ Start** uruchamia przetwarzanie. Lista zdjęć zostaje na ekranie i jest uzupełniana na bieżąco:
 - *oczekuje* – zdjęcie czeka w kolejce,
@@ -101,7 +112,7 @@ Program **pomija nieczytelne fragmenty i odczytuje resztę**:
 
 | Plik | Opis |
 |---|---|
-| `raport.csv` | Lista wszystkich kodów. Kodowanie UTF-8, separator `;`, otwiera się dwuklikiem w Excelu. |
+| `raport.csv` | Lista wszystkich kodów. Kodowanie UTF-8, separator `;`, otwiera się dwuklikiem w Excelu. Kolumny: Plik, Nr, Format, Treść, Status, Uwagi, Obraz kodu, Tryb, Czas [s] (czas przetwarzania zdjęcia). |
 | `<zdjęcie>_kodN_<treść>.png` | Czysty, odtworzony kod z opisem, gotowy do druku na etykiecie. |
 | `<zdjęcie>_naprawione.jpg` | Zdjęcie z wklejonym czystym kodem. |
 | `<zdjęcie>_podglad.jpg` | Zdjęcie z ponumerowanymi ramkami kodów. |
@@ -121,15 +132,18 @@ Przy przetwarzaniu podfolderów ich struktura jest odwzorowana w folderze wynik�
 
 ```
 KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery] [--znane "tekst1;tekst2"]
+              [--tryb szybki|odzyskiwanie]
 ```
 
 Przykłady:
 ```
 KreskoFix.exe --cli D:\Etykiety
+KreskoFix.exe --cli D:\Etykiety --tryb szybki
 KreskoFix.exe --cli D:\Etykiety --podfoldery --wyniki D:\Wyniki
 KreskoFix.exe --cli D:\a.jpg D:\b.png
 KreskoFix.exe --cli D:\etykieta.jpg --znane "AB1234567;XR42"
 ```
+Domyślny tryb w wierszu poleceń to `odzyskiwanie`.
 Kod wyjścia: `0` = przetworzono zdjęcia, `1` = brak zdjęć do przetworzenia, `2` = złe argumenty.
 
 > W wersji `.exe` komunikaty trybu `--cli` nie są wypisywane w konsoli, bo program jest aplikacją

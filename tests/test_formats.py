@@ -78,8 +78,8 @@ def _clutter(h, w, seed):
     return bg
 
 
-def test_thick_barcode_at_45_degrees():
-    """Duży kod 1D (grube kreski, zdjęcie z bliska) pod kątem ~50° – zxing czyta tylko ±15°."""
+def thick_barcode_photo():
+    """Duży kod 1D „352” (grube kreski, zdjęcie z bliska) pod kątem 50° na tle."""
     img = np.asarray(br.generate('Code 39', list('*352*'), narrow=16, height=450, quiet=60))
     bg = _clutter(1500, 2000, 1)
     lab = np.full((img.shape[0] + 40, img.shape[1] + 40), 235, np.float32)
@@ -88,21 +88,32 @@ def test_thick_barcode_at_45_degrees():
     R[:, 2] += [1000 - lab.shape[1] / 2, 750 - lab.shape[0] / 2]
     m = cv2.warpAffine(np.ones_like(lab), R, (2000, 1500))
     w = cv2.warpAffine(lab, R, (2000, 1500))
-    photo = np.clip(np.where(m > 0.5, w, bg), 0, 255).astype(np.uint8)
+    return np.clip(np.where(m > 0.5, w, bg), 0, 255).astype(np.uint8)
+
+
+BLURRED_QR_TEXT = '1234567890ABCDEF      000000'
+
+
+def blurred_qr_photo():
+    """Mały, rozmyty QR (≈4 px na moduł) na dużym zdjęciu z tłem."""
+    qr = zxing_image(BLURRED_QR_TEXT, 'QRCode', scale=4).astype(np.float32)
+    qr = np.pad(qr, 24, constant_values=255)
+    photo = _clutter(1500, 2000, 2)
+    photo[900:900 + qr.shape[0] + 40, 1200:1200 + qr.shape[1] + 60] = 225
+    photo[920:920 + qr.shape[0], 1230:1230 + qr.shape[1]] = qr * 0.6 + 72
+    photo = cv2.GaussianBlur(photo, (0, 0), 2.0)
+    return np.clip(photo + np.random.default_rng(3).normal(0, 6, photo.shape), 0, 255).astype(np.uint8)
+
+
+def test_thick_barcode_at_45_degrees():
+    """Duży kod 1D pod kątem ~50° – zxing czyta tylko ±15°."""
+    photo = thick_barcode_photo()
     assert not [b for b in zxingcpp.read_barcodes(photo) if b.text == '352']
     found = br.process(cv2.cvtColor(photo, cv2.COLOR_GRAY2RGB))
     assert any(f.text == '352' for f in found)
 
 
 def test_small_blurred_qr_in_large_photo():
-    """Mały, rozmyty QR (≈4 px na moduł) na dużym zdjęciu z tłem – czytany z powiększonego wycinka."""
-    text = '1234567890ABCDEF      000000'
-    qr = zxing_image(text, 'QRCode', scale=4).astype(np.float32)
-    qr = np.pad(qr, 24, constant_values=255)
-    photo = _clutter(1500, 2000, 2)
-    photo[900:900 + qr.shape[0] + 40, 1200:1200 + qr.shape[1] + 60] = 225
-    photo[920:920 + qr.shape[0], 1230:1230 + qr.shape[1]] = qr * 0.6 + 72
-    photo = cv2.GaussianBlur(photo, (0, 0), 2.0)
-    photo = np.clip(photo + np.random.default_rng(3).normal(0, 6, photo.shape), 0, 255).astype(np.uint8)
-    found = br.process(cv2.cvtColor(photo, cv2.COLOR_GRAY2RGB))
-    assert any(f.format == 'QR Code' and f.text == text for f in found)
+    """Mały, rozmyty QR na dużym zdjęciu z tłem – czytany z powiększonego wycinka."""
+    found = br.process(cv2.cvtColor(blurred_qr_photo(), cv2.COLOR_GRAY2RGB))
+    assert any(f.format == 'QR Code' and f.text == BLURRED_QR_TEXT for f in found)

@@ -99,8 +99,10 @@ def process_file(path, base, out_root, opts, log=lambda s: None):
     os.makedirs(out_dir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(path))[0]
     rel = os.path.relpath(path, base)
+    mode = opts.get('tryb', 'odzyskiwanie')
+    t0 = time.perf_counter()
     rgb = br.load_image(path)
-    found = br.process(rgb, log, known=opts.get('known', ()))
+    found = br.process(rgb, log, known=opts.get('known', ()), mode=mode)
     rows = []
     for n, f in enumerate(found, 1):
         png = ''
@@ -119,14 +121,18 @@ def process_file(path, base, out_root, opts, log=lambda s: None):
         rows.append(dict(plik=rel, nr=n, format=f.format, tresc=printable(f.text), status=f.status,
                          uwagi='; '.join(f.notes), obraz=png, src=path,
                          polygon=None if f.polygon is None else np.asarray(f.polygon).tolist()))
+    dt = round(time.perf_counter() - t0, 2)
     if found and opts.get('preview', True):
         Image.fromarray(br.annotate(rgb, found)).save(os.path.join(out_dir, f'{stem}_podglad.jpg'), quality=90)
     if opts.get('paste', True) and any((f.symbols is not None or f.matrix is not None) and f.status != 'czytelny' for f in found):
         fixed = br.paste_codes(rgb, [f for f in found if f.status != 'czytelny'])
         Image.fromarray(fixed).save(os.path.join(out_dir, f'{stem}_naprawione.jpg'), quality=95)
     if not found:
+        hint = ' (tryb szybki – spróbuj trybu odzyskiwania)' if mode == 'szybki' else ''
         rows.append(dict(plik=rel, nr='', format='', tresc='', status='brak kodów',
-                         uwagi='nie znaleziono kodu', obraz='', src=path, polygon=None))
+                         uwagi='nie znaleziono kodu' + hint, obraz='', src=path, polygon=None))
+    for r in rows:
+        r['tryb'], r['czas'] = mode, dt
     return rows
 
 
@@ -134,9 +140,11 @@ def write_report(out_root, rows):
     p = os.path.join(out_root, 'raport.csv')
     with open(p, 'w', newline='', encoding='utf-8-sig') as fh:
         w = csv.writer(fh, delimiter=';')
-        w.writerow(['Plik', 'Nr', 'Format', 'Treść', 'Status', 'Uwagi', 'Obraz kodu'])
+        w.writerow(['Plik', 'Nr', 'Format', 'Treść', 'Status', 'Uwagi', 'Obraz kodu', 'Tryb', 'Czas [s]'])
         for r in rows:
-            w.writerow([r['plik'], r['nr'], r['format'], r['tresc'], r['status'], r['uwagi'], r['obraz']])
+            czas = r.get('czas', '')
+            w.writerow([r['plik'], r['nr'], r['format'], r['tresc'], r['status'], r['uwagi'], r['obraz'],
+                        r.get('tryb', ''), str(czas).replace('.', ',') if czas != '' else ''])
     return p
 
 
@@ -215,6 +223,7 @@ def gui():
     v_paste = tk.BooleanVar(value=True)
     v_prev = tk.BooleanVar(value=True)
     v_known = tk.StringVar()
+    v_mode = tk.StringVar(value='odzyskiwanie')
     v_status = tk.StringVar(value='Wybierz folder albo pliki ze zdjęciami.')
 
     # ---- wybór wejścia
@@ -280,7 +289,9 @@ def gui():
     def show_help():
         messagebox.showinfo('Instrukcja', (
             '1. Wybierz folder albo pliki ze zdjęciami (menu Plik lub przyciski).\n'
-            '2. Kliknij „Start”.\n'
+            '2. Wybierz tryb i kliknij „Start”:\n'
+            '   Szybki – tylko czytelne kody, ułamek sekundy na zdjęcie,\n'
+            '   Odzyskiwanie – także naprawa uszkodzonych kodów (kilka–kilkanaście sekund).\n'
             '3. Kliknij wiersz w tabeli, aby zobaczyć zdjęcie z zaznaczonym kodem.\n'
             '   Dwuklik otwiera odtworzony kod (PNG), prawy klik – więcej opcji.\n\n'
             'Data Matrix: nieczytelne bajty są pomijane i odtwarzane korekcją błędów.\n'
@@ -331,6 +342,11 @@ def gui():
 
     bar = ttk.Frame(frm)
     bar.grid(row=3, column=0, columnspan=3, sticky='ew', pady=4)
+    ttk.Label(bar, text='Tryb:').pack(side='left')
+    ttk.Radiobutton(bar, text='Szybki (tylko czytelne kody)', value='szybki',
+                    variable=v_mode).pack(side='left', padx=(4, 8))
+    ttk.Radiobutton(bar, text='Odzyskiwanie (także naprawa uszkodzonych)', value='odzyskiwanie',
+                    variable=v_mode).pack(side='left', padx=(0, 16))
     b_start = ttk.Button(bar, text='▶  Start')
     b_start.pack(side='left')
     b_stop = ttk.Button(bar, text='■  Zatrzymaj', state='disabled', command=stop.set)
@@ -501,7 +517,7 @@ def gui():
         pb['value'] = 0
         v_status.set('Przetwarzanie…')
         opts = dict(recursive=v_rec.get(), paste=v_paste.get(), preview=v_prev.get(),
-                    known=parse_known(v_known.get()))
+                    known=parse_known(v_known.get()), tryb=v_mode.get())
         st['thread'] = threading.Thread(target=worker, args=(list(st['inputs']), out, opts), daemon=True)
         st['thread'].start()
     b_start.configure(command=start)
@@ -588,7 +604,7 @@ def cli(args):
                 pass
     if not args:
         print('Użycie: KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery]\n'
-              '                    [--znane "fragment1;fragment2"]')
+              '                    [--znane "fragment1;fragment2"] [--tryb szybki|odzyskiwanie]')
         return 2
     rec = '--podfoldery' in args
     args = [a for a in args if a != '--podfoldery']
@@ -602,8 +618,16 @@ def cli(args):
         i = args.index('--znane')
         known = parse_known(args[i + 1])
         args = args[:i] + args[i + 2:]
+    mode = 'odzyskiwanie'
+    if '--tryb' in args:
+        i = args.index('--tryb')
+        mode = args[i + 1] if i + 1 < len(args) else ''
+        args = args[:i] + args[i + 2:]
+        if mode not in br.MODES:
+            print(f'Nieznany tryb: {mode!r}. Dostępne: ' + ', '.join(br.MODES))
+            return 2
     out = out or default_out(args)
-    rows = run_batch(args, out, dict(recursive=rec, paste=True, preview=True, known=known), print)
+    rows = run_batch(args, out, dict(recursive=rec, paste=True, preview=True, known=known, tryb=mode), print)
     return 0 if rows else 1
 
 

@@ -718,15 +718,15 @@ def _font(size):
 
 # ----------------------------------------------------- wykrywanie obszarów -
 
-def detect_regions(gray):
+def detect_regions(gray, max_side=1600, scales=(1.0, 0.5, 0.25)):
     """Zwraca listę obróconych prostokątów ((cx,cy),(dł,wys),kąt_osi_stopnie)
     w układzie oryginalnego obrazu. Oś = kierunek prostopadły do kresek.
     Analiza w kilku skalach: w pomniejszeniu grube kreski (duże kody blisko obiektywu)
     stają się cienkie i dają spójny obszar."""
     H, W = gray.shape
-    sc0 = min(1.0, 1600.0 / max(H, W))
+    sc0 = min(1.0, float(max_side) / max(H, W))
     final = []
-    for f in (1.0, 0.5, 0.25):
+    for f in scales:
         sc = sc0 * f
         if max(H, W) * sc < 350:
             break
@@ -1048,14 +1048,33 @@ def load_image(path):
     return np.asarray(im)
 
 
-def _zxing(img, invert=False, denoise=False):
+def _zxing(img, invert=False, denoise=False, linear=False):
+    """linear=True – tylko kody 1D (kilka razy szybciej; do wycinków z wykrytym kodem 1D)."""
+    kw = dict(formats=zxingcpp.BarcodeFormat.AllLinear) if linear and hasattr(zxingcpp.BarcodeFormat, 'AllLinear') else {}
+    img = np.ascontiguousarray(img)
     try:
         return zxingcpp.read_barcodes(img, try_rotate=True, try_downscale=True, try_invert=invert,
-                                      try_denoise=denoise)
+                                      try_denoise=denoise, **kw)
     except TypeError:          # starsze wersje zxing-cpp bez try_denoise
-        return zxingcpp.read_barcodes(img, try_rotate=True, try_downscale=True, try_invert=invert)
+        try:
+            return zxingcpp.read_barcodes(img, try_rotate=True, try_downscale=True, try_invert=invert, **kw)
+        except Exception:
+            return []
     except Exception:
         return []
+
+
+_POOL = None
+
+
+def _pool():
+    """Wspólna pula wątków: zxing-cpp i OpenCV zwalniają GIL, więc odczyty wielu
+    wycinków naprawdę idą równolegle."""
+    global _POOL
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _POOL = ThreadPoolExecutor(max_workers=max(2, min(8, (os.cpu_count() or 2))))
+    return _POOL
 
 
 # nazwy formatów (starsze wersje zxing-cpp zwracają nazwy techniczne)
@@ -1077,30 +1096,119 @@ def is_matrix(name):
     return any(w in name for w in MATRIX_WORDS)
 
 
-def read_standard(gray):
-    """Zwykły odczyt WSZYSTKICH formatów (1D, QR, Data Matrix, Aztec, PDF417, …)
-    w kilku wariantach obrazu. Zwraca listę (barcode, wielokąt w układzie gray)."""
-    out, seen = [], set()
+class _Reads:
+    """Zbiera odczyty zxing z różnych wariantów obrazu (bez powtórzeń), z wielokątami
+    przeliczonymi na układ oryginalnego zdjęcia."""
 
-    def add(res, scale=1.0):
-        for b in res:
-            key = (format_name(b), b.text)
-            if not b.text or key in seen:
-                continue
-            seen.add(key)
-            out.append((b, _poly_of(b, not is_matrix(format_name(b))) / scale))
+    def __init__(self):
+        self.out, self.seen = [], set()
 
-    def add_t(res, A):
+    def add(self, res, scale=1.0):
+        self.add_t(res, np.float64([[scale, 0, 0], [0, scale, 0]]))
+
+    def add_t(self, res, A):
         """Wyniki z obrazu przekształconego macierzą afiniczną A (oryginał → obraz)."""
-        Ai = cv2.invertAffineTransform(A)
+        Ai = cv2.invertAffineTransform(np.float64(A))
+        n = 0
         for b in res:
             key = (format_name(b), b.text)
-            if not b.text or key in seen:
+            if not b.text or key in self.seen:
                 continue
-            seen.add(key)
+            self.seen.add(key)
             poly = _poly_of(b, not is_matrix(format_name(b)))
-            out.append((b, cv2.transform(poly.reshape(-1, 1, 2), Ai).reshape(-1, 2)))
+            self.out.append((b, cv2.transform(poly.reshape(-1, 1, 2), Ai).reshape(-1, 2)))
+            n += 1
+        return n
 
+    def covers(self, pt):
+        return any(cv2.pointPolygonTest(p.reshape(-1, 1, 2).astype(np.float32),
+                                        (float(pt[0]), float(pt[1])), False) >= 0 for _, p in self.out)
+
+
+def _read_crop(gray, box, both=False):
+    """Odczyt powiększonego (i wyostrzonego) wycinka (x0, y0, x1, y1).
+    Zwraca listę (wyniki, A oryginał → wycinek). both – zawsze oba warianty."""
+    x0, y0, x1, y1 = box
+    crop = gray[y0:y1, x0:x1]
+    k = float(np.clip(700 / max(crop.shape), 1.0, 6.0))
+    up = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k > 1 else crop
+    A = np.float64([[k, 0, -k * x0], [0, k, -k * y0]])
+    res = _zxing(up, invert=True)
+    out = [(res, A)]
+    if both or not res:
+        sharp = cv2.addWeighted(up, 3.0, cv2.GaussianBlur(up, (0, 0), max(1.0, 0.8 * k)), -2.0, 0)
+        out.append((_zxing(sharp), A))
+    return out
+
+
+def _read_region(gray, region):
+    """Szybki odczyt obszaru 1D: obrót do poziomu, powiększenie cienkich kresek, zxing (tylko 1D).
+    Zwraca listę (wyniki, M oryginał → wycinek)."""
+    (cx, cy), (L, S), ang = region
+    Wc, Hc = int(L * 1.5) + 20, int(S * 2.2) + 10
+    k = float(np.clip(900 / max(Wc, 1), 1.0, 4.0))
+    M = cv2.getRotationMatrix2D((cx, cy), ang, k)
+    M[0, 2] += k * Wc / 2 - cx
+    M[1, 2] += k * Hc / 2 - cy
+    crop = cv2.warpAffine(gray, M, (int(k * Wc), int(k * Hc)), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_REPLICATE)
+    res = _zxing(crop, invert=True, linear=True)
+    if res:
+        return [(res, M)]
+    sharp = cv2.addWeighted(crop, 3.0, cv2.GaussianBlur(crop, (0, 0), max(1.0, 0.8 * k)), -2.0, 0)
+    return [(_zxing(sharp, linear=True), M)]
+
+
+def read_fast(gray, log=lambda s: None):
+    """Tryb szybki: tylko odczyt czytelnych kodów, schodkami, bez naprawy.
+    1) całe zdjęcie (oryginał, CLAHE), 2) tani podział na obszary podobne do kodów i odczyt
+    tylko tych, których nie pokrywa już odczytany kod, 3) gdy nic nie znaleziono – obroty
+    i powiększenie całego zdjęcia."""
+    import dm_repair
+    pool = _pool()
+    r = _Reads()
+    H, W = gray.shape
+    f_plain = pool.submit(_zxing, gray, True)
+    f_clahe = pool.submit(lambda: _zxing(cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(gray),
+                                         denoise=True))
+    f_reg = pool.submit(detect_regions, gray, 1000, (1.0, 0.5))
+    f_quad = pool.submit(dm_repair.find_quads, gray)
+    r.add(f_plain.result())
+    r.add(f_clahe.result())
+    regions, quads = f_reg.result(), f_quad.result()
+    log(f'  obszarów podobnych do kodów: {len(regions) + len(quads)}')
+    jobs = [pool.submit(_read_region, gray, reg)
+            for reg in sorted(regions, key=lambda g: g[1][0] * g[1][1])[:20] if not r.covers(reg[0])]
+    for q in quads[:20]:
+        x, y, w, h = cv2.boundingRect(q.astype(np.float32))
+        if r.covers((x + w / 2, y + h / 2)) or max(w, h) < 20 or w * h > 0.25 * W * H:
+            continue
+        m = int(0.35 * max(w, h)) + 10
+        jobs.append(pool.submit(_read_crop, gray, (max(0, x - m), max(0, y - m),
+                                                   min(W, x + w + m), min(H, y + h + m))))
+    for j in jobs:
+        for res, A in j.result():
+            r.add_t(res, A)
+    if not r.out:
+        f = min(1.0, 2000 / max(H, W))
+        base = cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else gray
+        S = np.float64([[f, 0, 0], [0, f, 0]])
+        jobs = [pool.submit(lambda a: (lambda im, A: (_zxing(im), _compose(A, S)))(*_rotated(base, a)), ang)
+                for ang in (30, -30, 60, -60)]
+        if max(H, W) <= 2500:
+            jobs.append(pool.submit(lambda: (_zxing(cv2.resize(gray, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)),
+                                             np.float64([[2, 0, 0], [0, 2, 0]]))))
+        for j in jobs:
+            r.add_t(*j.result())
+    return r.out
+
+
+def read_standard(gray, regions=None):
+    """Zwykły odczyt WSZYSTKICH formatów (1D, QR, Data Matrix, Aztec, PDF417, …)
+    w kilku wariantach obrazu. Zwraca listę (barcode, wielokąt w układzie gray).
+    regions – wynik detect_regions(gray), jeśli już policzony."""
+    r = _Reads()
+    add, add_t = r.add, r.add_t
     add(_zxing(gray, invert=True))
     clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(gray)
     add(_zxing(clahe, denoise=True))
@@ -1113,20 +1221,16 @@ def read_standard(gray):
     # kody 1D pod dowolnym kątem: zxing czyta je tylko blisko poziomu/pionu (±15°)
     f = min(1.0, 2000 / max(h, w))
     base = cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else gray
-    for ang in (30, -30, 60, -60):
-        img, A = _rotated(base, ang)
-        A = _compose(A, np.float64([[f, 0, 0], [0, f, 0]]))   # oryginał → pomniejszenie → obrót
-        add_t(_zxing(img), A)
+    S = np.float64([[f, 0, 0], [0, f, 0]])        # oryginał → pomniejszenie → obrót
+    pool = _pool()
+    jobs = [pool.submit(lambda a: [(lambda im, A: (_zxing(im), _compose(A, S)))(*_rotated(base, a))], ang)
+            for ang in (30, -30, 60, -60)]
     # małe lub rozmyte kody: wycinki wokół kandydatów, powiększone i wyostrzone
-    for x0, y0, x1, y1 in _candidate_boxes(gray):
-        crop = gray[y0:y1, x0:x1]
-        k = float(np.clip(700 / max(crop.shape), 1.0, 6.0))
-        up = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k > 1 else crop
-        A = np.float64([[k, 0, -k * x0], [0, k, -k * y0]])
-        add_t(_zxing(up, invert=True), A)
-        sharp = cv2.addWeighted(up, 3.0, cv2.GaussianBlur(up, (0, 0), max(1.0, 0.8 * k)), -2.0, 0)
-        add_t(_zxing(sharp), A)
-    return out
+    jobs += [pool.submit(_read_crop, gray, box, True) for box in _candidate_boxes(gray, regions=regions)]
+    for j in jobs:
+        for res, A in j.result():
+            add_t(res, A)
+    return r.out
 
 
 def _rotated(img, ang):
@@ -1140,14 +1244,14 @@ def _rotated(img, ang):
     return cv2.warpAffine(img, R, (nw, nh), flags=cv2.INTER_LINEAR, borderValue=255), R
 
 
-def _candidate_boxes(gray, limit=40):
+def _candidate_boxes(gray, limit=40, regions=None):
     """Prostokąty (x0, y0, x1, y1) wokół obszarów podobnych do kodów 1D i 2D, z marginesem."""
     import dm_repair
     H, W = gray.shape
     boxes = []
     for q in dm_repair.find_quads(gray):
         boxes.append(cv2.boundingRect(q.astype(np.float32)))
-    for reg in detect_regions(gray):
+    for reg in (detect_regions(gray) if regions is None else regions):
         boxes.append(cv2.boundingRect(_rect_pts(reg).astype(np.float32)))
     def iou(a, b):
         ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
@@ -1184,16 +1288,26 @@ def _poly_of(bc, fat=False):
     return pts
 
 
-def process(rgb, log=lambda s: None, known=(), datamatrix=True):
-    """known – znane fragmenty treści (pomagają odtworzyć Data Matrix)."""
+MODES = ('szybki', 'odzyskiwanie')
+
+
+def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwanie'):
+    """known – znane fragmenty treści (pomagają odtworzyć Data Matrix).
+    mode: 'szybki' – tylko odczyt czytelnych kodów (ułamek sekundy, bez naprawy);
+          'odzyskiwanie' – pełny odczyt i naprawa uszkodzonych kodów."""
+    if mode not in MODES:
+        raise ValueError(f'nieznany tryb: {mode}')
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     found: list[Found] = []
-    for bc, poly in read_standard(gray):
+    fast = mode == 'szybki'
+    regions = None if fast else detect_regions(gray)
+    for bc, poly in (read_fast(gray, log) if fast else read_standard(gray, regions)):
         fmt = format_name(bc)
         if (not is_matrix(fmt) and len(bc.text) < 2) or any(f.text == bc.text for f in found):
             continue
         found.append(Found(fmt, bc.text, 'czytelny', polygon=poly))
-    regions = detect_regions(gray)
+    if fast:
+        return _suppress(found)
     log(f'  obszarów podobnych do kodów: {len(regions)}')
     for reg in regions:
         poly = _rect_pts(reg).astype(np.float32)
