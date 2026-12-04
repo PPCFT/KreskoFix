@@ -7,6 +7,11 @@
 - Raport CSV: kolumny **Tryb** i **Czas [s]**.
 - Równoległe odczyty wycinków (pula wątków) także w trybie odzyskiwania.
 - `tools/benchmark_speed.py` – pomiar szybkości obu trybów.
+- **Szybszy tryb odzyskiwania** (o 25–50% na zdjęciach z kilkoma kodami), bez zmiany wyników:
+  kody jeden nad drugim nie są sklejane w jeden obszar, odczytane kody są pomijane przy naprawie,
+  szybkie sita odrzucają obszary bez znaku startu i czworokąty bez wzorca „L” Data Matrix,
+  Data Matrix szukany równolegle z naprawą 1D.
+- **Limit czasu** naprawy jednego zdjęcia (domyślnie 30 s, `--limit-czasu`), z uwagą w raporcie.
 - GitHub Actions: testy na Windows i Linux przy każdej zmianie oraz automatyczna budowa
   `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.
 - Kontrola spójności numeru wersji (`tools/check_version.py`).

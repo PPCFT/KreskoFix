@@ -52,6 +52,8 @@ kresek) i otwierana 9×5 (usuwanie drobnych rys). Kontury dają obrócone prosto
 (`minAreaRect`). Następnie obszary są łączone:
 - fragmenty leżące w jednej linii (kod przerwany plamą),
 - pasy równoległe nad sobą (kod przecięty poziomą rysą: osobno widać górne i dolne końce kresek).
+  Wysokość połączonego obszaru jest porównywana z wysokością **pierwotnych** pasów (≤ 3,2×), dzięki
+  czemu kilka różnych kodów jeden nad drugim nie skleja się w jeden duży blok.
 
 ## 3. Prostowanie (`rectify`)
 
@@ -63,6 +65,18 @@ wycinek jest powiększany (do 4×).
 Przed naprawą wyprostowany pas jest jeszcze raz podawany do zwykłego czytnika.
 
 ## 4. Naprawa (`repair_crop`)
+
+### 4.0 Przyspieszenia (tryb odzyskiwania)
+- **Zamalowanie odczytanych kodów** (`_mask_codes`): kody 1D przeczytane już zwykłym czytnikiem są
+  w wycinku zamalowywane na jasno, więc naprawa nie analizuje ich drugi raz.
+- **Sito startu** (`_has_start`): co 4. wiersz jest sprawdzany pod kątem znaku startu Code 39 lub
+  Code 128 (w obu kierunkach). Obszar bez żadnego startu (tekst, faktura, rysy) jest pomijany.
+- **Próbka wierszy** w dopasowaniu szablonów (`slot_scores`): najwyżej 48 równomiernie wybranych
+  wierszy, liczba najlepszych wierszy `k` proporcjonalnie mniejsza.
+- Szukanie Data Matrix działa **równolegle** z naprawą kodów 1D.
+- **Limit czasu** na zdjęcie (`time_limit`, w programie domyślnie 30 s): po jego przekroczeniu
+  kolejne obszary i czworokąty nie są sprawdzane, a w uwagach pojawia się informacja o przerwaniu.
+  Obszar, którego naprawa już trwa, jest kończony.
 
 ### 4.1 Profile wierszy
 Każdy wiersz wycinka (średnia z 3 pikseli) jest normalizowany do zakresu 0 (jasne) … 1 (ciemne)
@@ -145,6 +159,9 @@ Na tym opiera się naprawa: zamiast zgadywać moduły pod brudem, program je **p
 
 1. **Wykrywanie** (`find_quads`): progowanie adaptacyjne, domykanie morfologiczne w kilku skalach,
    otoczka wypukła → czworokąt (4 narożniki, także w perspektywie).
+   **Sito „L”** (`l_hint`): przed kosztownym dopasowaniem siatki sprawdzane jest, czy dwa sąsiednie
+   boki są ciemne (na którejś głębokości od −6% do +12% boku), a co najmniej jeden z pozostałych
+   ma ≥ 6 zmian jasne/ciemne (wzorzec liczący). Odrzuca ok. połowę fałszywych czworokątów.
 2. **Przyciąganie krawędzi** (`snap_edges`): każdy bok jest przesuwany i obracany tak, by po
    wewnętrznej stronie było ciemno (moduły), a po zewnętrznej jasno i równo (strefa ciszy).
    Narożniki to przecięcia dopasowanych prostych.
@@ -183,9 +200,11 @@ co dawałoby dwuznaczność).
 | `rectify` | margines wzdłuż / w poprzek | 0,22 / 0,6 |
 | `binarize` | minimalny kontrast | 0,28 |
 | `Code39.candidates` | stosunek szeroka/wąska | ≥ 1,45 |
-| `slot_scores` | k najlepszych wierszy | max(3, wiersze/8) |
+| `slot_scores` | k najlepszych wierszy / próbka wierszy (`MAX_ROWS`) | max(3, wiersze/8) / 48 |
 | `_walk` (39) | próg strefy ciszy dla `*` | 0,7 |
 | `repair_crop` | min. dopasowanie / wsparcie głosów | 0,6 / 0,5 |
 | `dm_repair` | `MIN_SPARE` / `MIN_SPARE_HYP` | 2 / 3 bajty zapasu korekcji |
 | `dm_repair.analyze` | min. zgodność wzorców stałych | 0,78 |
+| `dm_repair.L_HINT_MIN` | sito „L” (udział ciemnych na słabszym boku) | 0,55 |
+| `kreskofix.TIME_LIMIT` | limit czasu naprawy zdjęcia | 30 s |
 | `dm_repair.REL_OK` | pewność bajtu w odczycie częściowym | 0,55 |

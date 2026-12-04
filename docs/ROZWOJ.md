@@ -101,6 +101,8 @@ import barcode_repair as br
 rgb = br.load_image('etykieta.jpg')           # numpy RGB, z uwzględnieniem EXIF
 found = br.process(rgb)                       # lista Found (tryb 'odzyskiwanie')
 quick = br.process(rgb, mode='szybki')        # tylko czytelne kody, ok. 0,5 s
+info = {}
+found = br.process(rgb, time_limit=30, info=info)   # info['przerwano'] – czy limit przerwał pracę
 for f in found:
     print(f.format, f.text, f.status, f.notes)
     if f.symbols:                             # odtworzony kod 1D

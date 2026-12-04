@@ -6,7 +6,8 @@
 python -m pytest -q
 ```
 
-Wynik po dodaniu trybu szybkiego: **215 testów zaliczonych**, 4 pominięte (razem 219), czas ok. 2 min.
+Wynik po etapie 2 (przyspieszenie odzyskiwania): **221 testów zaliczonych**, 4 pominięte (razem 225),
+czas ok. 1,5 min.
 Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduje je w trybie Full ASCII.
 
 | Plik | Liczba | Co sprawdza |
@@ -18,6 +19,7 @@ Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduj
 | `test_repair.py` | 30 | Naprawa mocno uszkodzonych Code 39 i Code 128, **brak błędnych „naprawionych”** (12 losowych przypadków), VIN, obrót 45°, puste zdjęcie, wklejanie, brak „widm” w środku kodu, strefa ciszy |
 | `test_datamatrix.py` | 60 | Data Matrix: ciało GF(256), Reed–Solomon z błędami i wymazaniami (200 losowych przypadków), przykład z ISO/IEC 16022, wszystkie 30 rozmiarów a zxing-cpp, tryby treści, ECI, GS1, dopełnienie, naprawa z wymazaniami, hipotezy dopełnienia i znanego fragmentu, odczyt częściowy, zdjęcia czyste i ze smugą, **brak błędnych „naprawionych”**, wklejanie |
 | `test_modes.py` | 23 | Tryb szybki: wszystkie 12 formatów, gruby kod 1D pod kątem, mały rozmyty QR, kilka kodów na zdjęciu, **nigdy „naprawiony”** (4 przypadki), uszkodzony kod czytany dopiero w trybie odzyskiwania, czas na dużym zdjęciu bez kodów, `--tryb` i kolumny Tryb/Czas w raporcie |
+| `test_speed.py` | 6 | Kody jeden nad drugim nie są sklejane w jeden obszar, profile wierszy (wersja wektorowa = wzorcowa), sito startu, zamalowanie odczytanych kodów, sito „L” Data Matrix, limit czasu (także `--limit-czasu`) |
 | `test_app.py` | 10 | Wybór folderu, podfolderów, jednego i wielu plików (bez duplikatów, z pominięciem folderu wyników), raport CSV, pliki wynikowe, zatrzymanie, podgląd, `--cli`, dane autora |
 
 ## Szybkość trybów
@@ -38,8 +40,18 @@ Syntetyczne zdjęcia 2000×1500 px z tłem (bez prawdziwych danych), najlepszy z
 | uszkodzony Code 39 | 0,71 s (nie znaleziono) | 2,81 s (naprawiony) |
 | bez kodów | 0,55 s | 1,46 s |
 
-Na prawdziwych zdjęciach z kodami czytelnymi tryb szybki zajmuje ok. 0,6 s, a tryb odzyskiwania
-10–27 s (naprawa i szukanie Data Matrix w miejscach bez kodu).
+Na prawdziwych zdjęciach (2000×1500 px) tryb szybki zajmuje ok. 0,6 s. Tryb odzyskiwania po etapie 2:
+
+| Zdjęcie | Przed | Po etapie 2 |
+|---|---|---|
+| 4 kody Code 39 (1 uszkodzony, naprawiony) | 26,4 s | 13,6 s |
+| uszkodzony Data Matrix (odczyt częściowy) | 14,2 s | 14,1 s |
+| QR | 11,9 s | 8,4 s |
+| Code 39 pod kątem | 9,3 s | 6,8 s |
+
+Wyniki odczytu są identyczne. Skuteczność naprawy bez zmian: benchmark *harsh* 82% naprawionych
+(40 przypadków, czas 107 s → 90 s), *band* 100% (56 s → 40 s), Data Matrix jak w tabeli niżej,
+w żadnym wariancie błędny „naprawiony”.
 
 ## Benchmark skuteczności
 
@@ -75,7 +87,7 @@ szara, niejednorodna smuga brudu przez środek symbolu (procent wysokości symbo
 |---|---|---|---|---|---|
 | 10% | 20 | 20% | **100%** | 0% | **0** |
 | 20% | 20 | 0% | **75%** | 25% | **0** |
-| 30% | 20 | 0% | 5% | 95% | **0** |
+| 30% | 20 | 0% | 15% | 85% | **0** |
 | 40% | 20 | 0% | 0% | 100% | **0** |
 
 Przy smudze 30–40% wysokości zniszczonych jest więcej bajtów, niż wynosi korekcja (dla tych

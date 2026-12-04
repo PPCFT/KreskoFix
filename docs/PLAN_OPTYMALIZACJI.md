@@ -64,7 +64,7 @@ odczytany w schodku 1 kończy pracę dla swojego obszaru.
   (oczekuje → przetwarzanie… z licznikiem czasu → wynik; pominięty po Zatrzymaj). Przy
   przetwarzaniu kilku zdjęć naraz (pula procesów) podświetlonych będzie kilka wierszy.
 - Menu prawego przycisku: **„Odzyskaj ten plik”**, czyli ręczne uruchomienie pełnej naprawy
-  dla wybranego zdjęcia po trybie szybkim.
+  dla wybranego zdjęcia lub kilku wybranych zdjęć po trybie szybkim.
 - CLI: `--tryb szybki|auto|odzyskiwanie`, `--limit-czasu S`, `--procesy N`.
 - Raport CSV: nowe kolumny **Tryb** i **Czas [s]**.
 
@@ -96,7 +96,7 @@ Okno jest zbudowane na tkinter/ttk z domyślnym motywem. Plan zmian:
 | Etap | Zakres | Efekt |
 |---|---|---|
 | 1 ✅ | `detect_regions` raz, schodkowy tryb szybki, `--tryb` w CLI, testy, benchmark | szybki odczyt czytelnych kodów: **0,4–0,7 s** na zdjęcie (było 10–27 s) |
-| 2 | Pokrycie obszarów, limit i kolejność prób naprawy, odrzucanie Data Matrix, budżet czasu | odzyskiwanie 30–50% szybsze |
+| 2 ✅ | Pokrycie obszarów, limit i kolejność prób naprawy, odrzucanie Data Matrix, budżet czasu | odzyskiwanie **25–50% szybsze** (zdjęcie z Data Matrix bez zmian), wyniki i skuteczność bez zmian |
 | 3 | Pula procesów, tryb Auto, przełącznik w GUI, „Odzyskaj ten plik”, kolumny w CSV | szybkie foldery, wygodna praca |
 | 4 | Nowy wygląd okna: ocena projektu, motyw sv-ttk, kolorowe statusy, większy podgląd, pasek postępu, zrzuty przed/po | nowoczesne, czytelne okno |
 | 5 | Dokumentacja (README, INSTRUKCJA, ALGORYTM, TESTY), CHANGELOG, wersja **2.1.0** | wydanie |

@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 import math
 import os
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -106,18 +107,20 @@ def runs_of(b, valid):
 
 
 def row_profiles(crop, band=3, step=1):
+    """Profile jasności pasów `band` wierszy co `step` (0 = jasno, 1 = ciemno), tylko
+    pasy o wystarczającym kontraście. Zwraca (V, y początków pasów)."""
     H, W = crop.shape
-    rows, ys = [], []
-    for y in range(0, H - band + 1, step):
-        p = crop[y:y + band].mean(0)
-        lo, hi = np.percentile(p, [3, 97])
-        if hi - lo < 18:
-            continue
-        rows.append(np.clip((hi - p) / (hi - lo), 0, 1))
-        ys.append(y)
-    if not rows:
+    ys = np.arange(0, H - band + 1, step)
+    if len(ys) == 0:
         return np.zeros((0, W), np.float32), np.zeros(0, int)
-    return np.asarray(rows, np.float32), np.asarray(ys)
+    c = np.cumsum(np.vstack([np.zeros((1, W)), crop.astype(np.float64)]), axis=0)
+    P = (c[ys + band] - c[ys]) / band
+    lo, hi = np.percentile(P, [3, 97], axis=1)
+    keep = hi - lo >= 18
+    if not keep.any():
+        return np.zeros((0, W), np.float32), np.zeros(0, int)
+    P, lo, hi = P[keep], lo[keep, None], hi[keep, None]
+    return np.clip((hi - P) / (hi - lo), 0, 1).astype(np.float32), ys[keep]
 
 
 def binarize(V, win):
@@ -183,12 +186,19 @@ class Slot:
     from_votes: int = 0
 
 
+MAX_ROWS = 48     # wierszy na dopasowanie szablonu (szybkość)
+
+
 def slot_scores(V, x, L, margin, tmpl_fn, shifts, scales, k):
     if len(_TCACHE) > 4000:
         _TCACHE.clear()
     """Dopasowanie szablonów wszystkich symboli w danym miejscu.
     Zwraca (wyniki_per_symbol, najlepsze (shift, scale) per symbol)."""
     H, W = V.shape
+    if H > MAX_ROWS:     # wysokie wycinki: równomierna próbka wierszy (k proporcjonalnie)
+        V = V[np.linspace(0, H - 1, MAX_ROWS).round().astype(int)]
+        k = max(2, int(round(k * MAX_ROWS / H)))
+        H = MAX_ROWS
     best = None
     best_sf = None
     for f in scales:
@@ -827,6 +837,7 @@ def _overlap(a, b):
 
 def _merge_regions(regs):
     regs = list(regs)
+    base = [r[1][1] for r in regs]       # wysokość pierwotnych pasów (bez łańcuchowego rozrostu)
     changed = True
     while changed:
         changed = False
@@ -848,10 +859,13 @@ def _merge_regions(regs):
                 ok = ok or (perp < 2.2 * S and along < -0.3 * min(a[1][0], b[1][0]))
                 if ok:
                     r = _axis_rect(np.vstack([_rect_pts(a), _rect_pts(b)]).astype(np.float32))
-                    if r[1][1] > 3.2 * S:
+                    # łączenie nie może skleić kilku kodów jeden nad drugim w jeden blok
+                    if r[1][1] > 3.2 * max(base[i], base[j]):
                         continue
                     regs[i] = r
+                    base[i] = max(base[i], base[j])
                     regs.pop(j)
+                    base.pop(j)
                     changed = True
                     break
             if changed:
@@ -931,12 +945,32 @@ def _quiet_left(V, grp):
     return float(np.median(dark)) < 0.3
 
 
+def _has_start(V, step=4):
+    """Szybkie sito: czy w co `step`-tym wierszu widać znak startu Code 39 lub Code 128
+    (w którymkolwiek kierunku). Obszary bez niego (tekst, faktura, rysy) są pomijane."""
+    Vs = np.ascontiguousarray(V[::step]) if len(V) >= 3 * step else V
+    W = Vs.shape[1]
+    for flip in (False, True):
+        Vf = np.ascontiguousarray(Vs[:, ::-1]) if flip else Vs
+        B, valid = binarize(Vf, max(9, W // 30))
+        lens = []
+        for r in range(len(B)):
+            cols, st, ln = runs_of(B[r], valid[r])
+            lens.extend(ln[cols == 1])
+        if lens:
+            B, valid = binarize(Vf, int(12 * max(1.0, float(np.percentile(lens, 25)))))
+        for dec in (Code39(), Code128()):
+            if any(c[3] in dec.start_syms for c in dec.candidates(B, valid)):
+                return True
+    return False
+
+
 def repair_crop(crop, raw=False):
     """Analiza wyprostowanego wycinka (kreski pionowo).
     Zwraca listę wyników – po jednym na każdy pas wierszy (kod)."""
     cropf = crop.astype(np.float32)
     V, ys = row_profiles(cropf, band=3, step=1)
-    if len(V) < 3:
+    if len(V) < 3 or not _has_start(V):
         return []
     results = []
     W = V.shape[1]
@@ -1291,12 +1325,18 @@ def _poly_of(bc, fat=False):
 MODES = ('szybki', 'odzyskiwanie')
 
 
-def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwanie'):
+def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwanie',
+            time_limit=None, info=None):
     """known – znane fragmenty treści (pomagają odtworzyć Data Matrix).
     mode: 'szybki' – tylko odczyt czytelnych kodów (ułamek sekundy, bez naprawy);
-          'odzyskiwanie' – pełny odczyt i naprawa uszkodzonych kodów."""
+          'odzyskiwanie' – pełny odczyt i naprawa uszkodzonych kodów.
+    time_limit – limit czasu naprawy [s] (None = bez limitu). Po jego przekroczeniu kolejne
+          obszary nie są już sprawdzane; info['przerwano'] = True (info – opcjonalny słownik)."""
     if mode not in MODES:
         raise ValueError(f'nieznany tryb: {mode}')
+    deadline = time.perf_counter() + time_limit if time_limit else None
+    if info is not None:
+        info['przerwano'] = False
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     found: list[Found] = []
     fast = mode == 'szybki'
@@ -1308,8 +1348,18 @@ def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwan
         found.append(Found(fmt, bc.text, 'czytelny', polygon=poly))
     if fast:
         return _suppress(found)
+    dm_job = None
+    if datamatrix:      # szukanie Data Matrix równolegle z naprawą kodów 1D
+        import dm_repair
+        skip = [f.polygon for f in found if f.polygon is not None]
+        dm_job = _pool().submit(dm_repair.find_and_repair, gray, skip, known, log, deadline)
     log(f'  obszarów podobnych do kodów: {len(regions)}')
     for reg in regions:
+        if deadline and time.perf_counter() > deadline:
+            if info is not None:
+                info['przerwano'] = True
+            log(f'  przerwano po limicie czasu ({time_limit:g} s)')
+            break
         poly = _rect_pts(reg).astype(np.float32)
         c = np.array(reg[0], np.float32)
         if any(f.polygon is not None and cv2.pointPolygonTest(f.polygon.reshape(-1, 1, 2), (float(c[0]), float(c[1])), False) >= 0
@@ -1333,11 +1383,13 @@ def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwan
             pz = cv2.transform(pz.reshape(-1, 1, 2), Minv).reshape(-1, 2)
             found.append(Found(format_name(b), b.text, 'czytelny',
                                notes=['odczytany po wyprostowaniu'], polygon=pz))
-        results = repair_crop(crop)
+        read1d = [f.polygon for f in found if f.status == 'czytelny' and f.polygon is not None
+                  and not is_matrix(f.format)]
+        results = repair_crop(_mask_codes(crop, M, read1d))
         if results and not any(r['complete'] for r in results):
             # kod może wychodzić poza wykryty obszar (uszkodzony koniec) – poszerz wycinek
             crop2, M2, yb2 = rectify(gray, reg, ext_x=0.9)
-            r2 = repair_crop(crop2)
+            r2 = repair_crop(_mask_codes(crop2, M2, read1d))
             if any(r['complete'] for r in r2):
                 crop, M, (yb0, yb1), results = crop2, M2, yb2, r2
         for res in results:
@@ -1371,15 +1423,39 @@ def process(rgb, log=lambda s: None, known=(), datamatrix=True, mode='odzyskiwan
             found.append(Found(res['format'], res['text'], status, notes, res['unsure'], polyo,
                                res['symbols'] if res['complete'] else None,
                                (M, xs0, xs1, y0, y1, crop.shape), alts))
-    if datamatrix:
-        import dm_repair
-        skip = [f.polygon for f in found if f.polygon is not None]
-        for r in dm_repair.find_and_repair(gray, skip, known, log):
-            if any(f.text == r.text for f in found):
+    if dm_job is not None:
+        dm_res = dm_job.result()
+        if info is not None and getattr(dm_res, 'interrupted', False):
+            info['przerwano'] = True
+        for r in dm_res:
+            c = np.asarray(r.polygon, np.float32).mean(0)
+            if any(f.text == r.text for f in found) or any(
+                    f.polygon is not None and cv2.pointPolygonTest(
+                        np.asarray(f.polygon, np.float32).reshape(-1, 1, 2), (float(c[0]), float(c[1])), False) >= 0
+                    for f in found):
                 continue
             found.append(Found('Data Matrix', r.text, r.status, list(r.notes), polygon=r.polygon,
                                matrix=r.matrix, homography=r.H))
     return _suppress(found)
+
+
+def _mask_codes(crop, M, polys):
+    """Zamalowuje (na jasno) kody 1D już odczytane zwykłym czytnikiem, które leżą w wycinku:
+    naprawa nie analizuje ich drugi raz (oszczędność czasu przy kilku kodach jeden nad drugim)."""
+    out = None
+    H, W = crop.shape[:2]
+    for p in polys:
+        (cx, cy), (w, h), a = cv2.minAreaRect(np.asarray(p, np.float32))
+        if w < h:
+            w, h, a = h, w, a + 90
+        box = cv2.boxPoints(((cx, cy), (w * 1.04, max(h, 0.18 * w)), a)).astype(np.float32)
+        q = cv2.transform(box.reshape(-1, 1, 2), np.float64(M)).reshape(-1, 2)
+        if q[:, 0].max() < 0 or q[:, 1].max() < 0 or q[:, 0].min() > W or q[:, 1].min() > H:
+            continue
+        if out is None:
+            out = crop.copy()
+        cv2.fillConvexPoly(out, np.round(q).astype(np.int32), 255)
+    return crop if out is None else out
 
 
 def _suppress(found):

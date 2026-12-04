@@ -69,7 +69,7 @@ python kreskofix.py --cli zdjecia/        # tryb wsadowy
 ### Wiersz poleceń
 ```
 KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery] [--znane "tekst1;tekst2"]
-              [--tryb szybki|odzyskiwanie]
+              [--tryb szybki|odzyskiwanie] [--limit-czasu <sekundy>]
 KreskoFix.exe --version
 ```
 

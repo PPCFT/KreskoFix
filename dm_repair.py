@@ -478,7 +478,49 @@ def _fix_charset(text):
     return text
 
 
+def l_hint(S, quad):
+    """Szybkie sito przed dopasowaniem siatki: Data Matrix ma „L” – dwa sąsiednie boki
+    w całości ciemne. Dla każdego boku szuka głębokości (od −6% do +12% boku, bo czworokąt
+    bywa przesunięty o kilka modułów), na której linia równoległa do boku jest najciemniejsza.
+    Zwraca udział ciemnych pikseli na słabszym z dwóch najlepszych sąsiednich boków."""
+    q = np.asarray(quad, np.float32)
+    c = q.mean(0)
+    side = float(np.mean([np.linalg.norm(q[(i + 1) % 4] - q[i]) for i in range(4)]))
+    g = S.img(max(1.0, side / 150))
+    # próg jasności z wnętrza czworokąta
+    uu, vv = np.meshgrid(np.linspace(0.05, 0.95, 16), np.linspace(0.05, 0.95, 16))
+    uu, vv = uu.ravel()[:, None], vv.ravel()[:, None]
+    inner = (1 - uu) * (1 - vv) * q[0] + uu * (1 - vv) * q[1] + uu * vv * q[2] + (1 - uu) * vv * q[3]
+    iv = remap_pts(g, inner)
+    lo, hi = np.percentile(iv, 8), np.percentile(iv, 92)
+    if hi - lo < 15:
+        return 0.0
+    t = (lo + hi) / 2
+    depths = np.linspace(-0.06, 0.12, 25, dtype=np.float32)[:, None, None] * side
+    u = np.linspace(0.1, 0.9, 48, dtype=np.float32)[None, :, None]
+    best, alt = [], []
+    for i in range(4):
+        a, b = q[i], q[(i + 1) % 4]
+        tv = b - a
+        n = np.float32([tv[1], -tv[0]]) / max(float(np.linalg.norm(tv)), 1e-6)
+        if np.dot((a + b) / 2 - c, n) > 0:          # normalna do środka
+            n = -n
+        pts = a[None, None] + tv[None, None] * u + n[None, None] * depths
+        d = remap_pts(g, pts.reshape(-1, 2)).reshape(len(depths), -1) < t
+        best.append(float(d.mean(1).max()))
+        alt.append(int(np.abs(np.diff(d.astype(np.int8), axis=1)).sum(1).max()))   # wzorzec liczący
+    # „L” na bokach i, i+1, wzorzec liczący (przemienny) na co najmniej jednym z pozostałych
+    # (drugi może zasłaniać brud)
+    return max(min(best[i], best[(i + 1) % 4]) if max(alt[(i + 2) % 4], alt[(i + 3) % 4]) >= 6 else 0.0
+               for i in range(4))
+
+
+L_HINT_MIN = 0.55
+
+
 def analyze(S, quad, known=(), min_fit=0.78):
+    if l_hint(S, quad) < L_HINT_MIN:
+        return None
     fits = fit_grid(S, quad)
     best = None
     for sc, size, corners in fits:
@@ -521,11 +563,21 @@ def analyze(S, quad, known=(), min_fit=0.78):
     return best[1] if best else None
 
 
-def find_and_repair(gray, skip_polys=(), known=(), log=lambda s: None):
+class _Results(list):
+    interrupted = False
+
+
+def find_and_repair(gray, skip_polys=(), known=(), log=lambda s: None, deadline=None):
+    """deadline – time.perf_counter(), po którym kolejne czworokąty nie są już sprawdzane."""
+    import time
     S = Sampler(gray)
-    results = []
+    results = _Results()
     quads = sorted(find_quads(gray), key=lambda q: -abs(cv2.contourArea(q)))[:30]
     for q in quads:
+        if deadline and time.perf_counter() > deadline:
+            results.interrupted = True
+            log('  Data Matrix: przerwano po limicie czasu')
+            break
         c = q.mean(0)
         if any(cv2.pointPolygonTest(np.asarray(p, np.float32).reshape(-1, 1, 2), (float(c[0]), float(c[1])), False) >= 0
                for p in list(skip_polys) + [r.polygon for r in results]):

@@ -30,6 +30,7 @@ from app_info import APP_NAME, AUTHOR, DESCRIPTION, LICENSE, VERSION, YEAR
 
 EXTS = ('.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff')
 OUT_DEFAULT = '_naprawione_kody'
+TIME_LIMIT = 30          # domyślny limit czasu naprawy jednego zdjęcia [s] (0 = bez limitu)
 COLORS = {'czytelny': (0, 160, 0), 'naprawiony': (255, 140, 0), 'częściowy': (220, 0, 0)}
 
 
@@ -102,7 +103,12 @@ def process_file(path, base, out_root, opts, log=lambda s: None):
     mode = opts.get('tryb', 'odzyskiwanie')
     t0 = time.perf_counter()
     rgb = br.load_image(path)
-    found = br.process(rgb, log, known=opts.get('known', ()), mode=mode)
+    limit = opts.get('limit', TIME_LIMIT)
+    info = {}
+    found = br.process(rgb, log, known=opts.get('known', ()), mode=mode, time_limit=limit or None, info=info)
+    if info.get('przerwano'):
+        for f in found:
+            f.notes.append(f'sprawdzanie przerwane po limicie czasu ({limit:g} s)')
     rows = []
     for n, f in enumerate(found, 1):
         png = ''
@@ -129,6 +135,8 @@ def process_file(path, base, out_root, opts, log=lambda s: None):
         Image.fromarray(fixed).save(os.path.join(out_dir, f'{stem}_naprawione.jpg'), quality=95)
     if not found:
         hint = ' (tryb szybki – spróbuj trybu odzyskiwania)' if mode == 'szybki' else ''
+        if info.get('przerwano'):
+            hint += f' (przerwano po limicie czasu {limit:g} s)'
         rows.append(dict(plik=rel, nr='', format='', tresc='', status='brak kodów',
                          uwagi='nie znaleziono kodu' + hint, obraz='', src=path, polygon=None))
     for r in rows:
@@ -604,7 +612,8 @@ def cli(args):
                 pass
     if not args:
         print('Użycie: KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery]\n'
-              '                    [--znane "fragment1;fragment2"] [--tryb szybki|odzyskiwanie]')
+              '                    [--znane "fragment1;fragment2"] [--tryb szybki|odzyskiwanie]\n'
+              '                    [--limit-czasu <sekundy na zdjęcie, 0 = bez limitu>]')
         return 2
     rec = '--podfoldery' in args
     args = [a for a in args if a != '--podfoldery']
@@ -626,8 +635,19 @@ def cli(args):
         if mode not in br.MODES:
             print(f'Nieznany tryb: {mode!r}. Dostępne: ' + ', '.join(br.MODES))
             return 2
+    limit = TIME_LIMIT
+    if '--limit-czasu' in args:
+        i = args.index('--limit-czasu')
+        try:
+            limit = float(args[i + 1])
+            assert limit >= 0
+        except (IndexError, ValueError, AssertionError):
+            print('--limit-czasu: podaj liczbę sekund (0 = bez limitu)')
+            return 2
+        args = args[:i] + args[i + 2:]
     out = out or default_out(args)
-    rows = run_batch(args, out, dict(recursive=rec, paste=True, preview=True, known=known, tryb=mode), print)
+    rows = run_batch(args, out, dict(recursive=rec, paste=True, preview=True, known=known, tryb=mode,
+                                     limit=limit), print)
     return 0 if rows else 1
 
 

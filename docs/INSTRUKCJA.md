@@ -132,8 +132,11 @@ Przy przetwarzaniu podfolderów ich struktura jest odwzorowana w folderze wynik�
 
 ```
 KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery] [--znane "tekst1;tekst2"]
-              [--tryb szybki|odzyskiwanie]
+              [--tryb szybki|odzyskiwanie] [--limit-czasu <sekundy>]
 ```
+
+`--limit-czasu` ogranicza czas naprawy jednego zdjęcia (domyślnie 30 s, `0` = bez limitu). Gdy limit
+zostanie przekroczony, w kolumnie Uwagi pojawia się *„sprawdzanie przerwane po limicie czasu”*.
 
 Przykłady:
 ```
