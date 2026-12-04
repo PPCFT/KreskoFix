@@ -18,7 +18,7 @@ def photos(tmp_path):
     Image.fromarray(np.pad(zxing_image('QR-1', 'QRCode', 6), 60, constant_values=255)).save(tmp_path / 'qr.png')
     Image.fromarray(damaged_photo('Code 39', c39_symbols('7GEXN6US'), seed=10, mode='band')).save(tmp_path / 'sub' / 'damaged.jpg', quality=95)
     Image.fromarray(np.full((200, 300), 230, np.uint8)).save(tmp_path / 'empty.webp')
-    (tmp_path / 'notes.txt').write_text('to nie jest zdjęcie')
+    (tmp_path / 'notes.txt').write_text('to nie jest zdjęcie', encoding='utf-8')
     return tmp_path
 
 

@@ -543,6 +543,12 @@ def gui():
 # ---------------------------------------------------------------------- CLI
 
 def cli(args):
+    for stream in (sys.stdout, sys.stderr):    # konsola z inną stroną kodową (np. cp1252)
+        if stream is not None and hasattr(stream, 'reconfigure'):
+            try:
+                stream.reconfigure(errors='replace')
+            except (ValueError, OSError):
+                pass
     if not args:
         print('Użycie: KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery]\n'
               '                    [--znane "fragment1;fragment2"]')
