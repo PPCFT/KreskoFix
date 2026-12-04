@@ -720,10 +720,25 @@ def _font(size):
 
 def detect_regions(gray):
     """Zwraca listę obróconych prostokątów ((cx,cy),(dł,wys),kąt_osi_stopnie)
-    w układzie oryginalnego obrazu. Oś = kierunek prostopadły do kresek."""
+    w układzie oryginalnego obrazu. Oś = kierunek prostopadły do kresek.
+    Analiza w kilku skalach: w pomniejszeniu grube kreski (duże kody blisko obiektywu)
+    stają się cienkie i dają spójny obszar."""
     H, W = gray.shape
-    sc = min(1.0, 1600.0 / max(H, W))
-    small = cv2.resize(gray, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA) if sc < 1 else gray
+    sc0 = min(1.0, 1600.0 / max(H, W))
+    final = []
+    for f in (1.0, 0.5, 0.25):
+        sc = sc0 * f
+        if max(H, W) * sc < 350:
+            break
+        small = cv2.resize(gray, None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA) if sc < 1 else gray
+        # grubsze skale tylko uzupełniają: obszar dodawany, jeśli nie nachodzi na już znaleziony
+        for r in _finish_regions(_detect_rects(small, sc)):
+            if all(not _overlap(r, o) for o in final):
+                final.append(r)
+    return final
+
+
+def _detect_rects(small, sc):
     rects = []
     g = cv2.GaussianBlur(small.astype(np.float32), (3, 3), 0)
     gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
@@ -762,6 +777,10 @@ def detect_regions(gray):
             pts = c.reshape(-1, 2).astype(np.float32)
             pts = cv2.transform(pts.reshape(-1, 1, 2), Ri).reshape(-1, 2) / sc
             rects.append(pts)
+    return rects
+
+
+def _finish_regions(rects):
     regions = []
     for pts in rects:
         r = _axis_rect(pts)
@@ -1071,6 +1090,17 @@ def read_standard(gray):
             seen.add(key)
             out.append((b, _poly_of(b, not is_matrix(format_name(b))) / scale))
 
+    def add_t(res, A):
+        """Wyniki z obrazu przekształconego macierzą afiniczną A (oryginał → obraz)."""
+        Ai = cv2.invertAffineTransform(A)
+        for b in res:
+            key = (format_name(b), b.text)
+            if not b.text or key in seen:
+                continue
+            seen.add(key)
+            poly = _poly_of(b, not is_matrix(format_name(b)))
+            out.append((b, cv2.transform(poly.reshape(-1, 1, 2), Ai).reshape(-1, 2)))
+
     add(_zxing(gray, invert=True))
     clahe = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(8, 8)).apply(gray)
     add(_zxing(clahe, denoise=True))
@@ -1080,6 +1110,65 @@ def read_standard(gray):
     elif max(h, w) > 4000:     # bardzo duże zdjęcia – pomniejszenie
         f = 3000 / max(h, w)
         add(_zxing(cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)), f)
+    # kody 1D pod dowolnym kątem: zxing czyta je tylko blisko poziomu/pionu (±15°)
+    f = min(1.0, 2000 / max(h, w))
+    base = cv2.resize(gray, None, fx=f, fy=f, interpolation=cv2.INTER_AREA) if f < 1 else gray
+    for ang in (30, -30, 60, -60):
+        img, A = _rotated(base, ang)
+        A = _compose(A, np.float64([[f, 0, 0], [0, f, 0]]))   # oryginał → pomniejszenie → obrót
+        add_t(_zxing(img), A)
+    # małe lub rozmyte kody: wycinki wokół kandydatów, powiększone i wyostrzone
+    for x0, y0, x1, y1 in _candidate_boxes(gray):
+        crop = gray[y0:y1, x0:x1]
+        k = float(np.clip(700 / max(crop.shape), 1.0, 6.0))
+        up = cv2.resize(crop, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k > 1 else crop
+        A = np.float64([[k, 0, -k * x0], [0, k, -k * y0]])
+        add_t(_zxing(up, invert=True), A)
+        sharp = cv2.addWeighted(up, 3.0, cv2.GaussianBlur(up, (0, 0), max(1.0, 0.8 * k)), -2.0, 0)
+        add_t(_zxing(sharp), A)
+    return out
+
+
+def _rotated(img, ang):
+    """Obrót bez przycinania; zwraca (obraz, macierz oryginał → obraz)."""
+    h, w = img.shape[:2]
+    R = cv2.getRotationMatrix2D((w / 2, h / 2), ang, 1.0)
+    c, s_ = abs(R[0, 0]), abs(R[0, 1])
+    nw, nh = int(h * s_ + w * c), int(h * c + w * s_)
+    R[0, 2] += nw / 2 - w / 2
+    R[1, 2] += nh / 2 - h / 2
+    return cv2.warpAffine(img, R, (nw, nh), flags=cv2.INTER_LINEAR, borderValue=255), R
+
+
+def _candidate_boxes(gray, limit=40):
+    """Prostokąty (x0, y0, x1, y1) wokół obszarów podobnych do kodów 1D i 2D, z marginesem."""
+    import dm_repair
+    H, W = gray.shape
+    boxes = []
+    for q in dm_repair.find_quads(gray):
+        boxes.append(cv2.boundingRect(q.astype(np.float32)))
+    for reg in detect_regions(gray):
+        boxes.append(cv2.boundingRect(_rect_pts(reg).astype(np.float32)))
+    def iou(a, b):
+        ix = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+        iy = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+        inter = ix * iy
+        ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+        return inter / max(1, ua)
+
+    out = []
+    # od najmniejszych: małe kody najbardziej zyskują na powiększeniu wycinka
+    boxes.sort(key=lambda b: b[2] * b[3])
+    for x, y, w, h in boxes:
+        if w * h > 0.25 * W * H or max(w, h) < 20:
+            continue
+        m = int(0.35 * max(w, h)) + 10
+        b = (max(0, x - m), max(0, y - m), min(W, x + w + m), min(H, y + h + m))
+        if any(iou(b, o) > 0.5 for o in out):
+            continue
+        out.append(b)
+        if len(out) >= limit:
+            break
     return out
 
 

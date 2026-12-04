@@ -8,7 +8,13 @@ z pięciu etapów.
 Biblioteka zxing-cpp czyta wszystkie formaty w kilku wariantach obrazu:
 1. oryginał w skali szarości, z próbą odwróconych kolorów (`try_invert`),
 2. obraz po wyrównaniu kontrastu CLAHE, z odszumianiem (`try_denoise`),
-3. obraz powiększony 2× (małe kody 2D) albo pomniejszony (zdjęcia > 4000 px).
+3. obraz powiększony 2× (małe kody 2D) albo pomniejszony (zdjęcia > 4000 px),
+4. obraz obrócony o ±30° i ±60° (zxing-cpp czyta kody 1D tylko w pobliżu poziomu i pionu, ±15°),
+5. powiększone wycinki wokół kandydatów (obszary z `detect_regions` i czworokąty Data Matrix,
+   od najmniejszych, do 40 wycinków): skalowanie do ~700 px (najwyżej 6×), osobno z wyostrzeniem.
+   Mały, rozmyty kod na dużym zdjęciu z tłem jest wtedy czytany tak samo jak ręcznie wycięty.
+
+Położenie kodów z obrotów i wycinków jest przeliczane z powrotem na współrzędne zdjęcia.
 
 Odczyty są deduplikowane po parze (format, treść). Kody odczytane tutaj dostają status **czytelny**.
 
@@ -21,6 +27,10 @@ pomniejszonego do ≤1600 px liczony jest tensor struktury:
 J = blur([gx², gx·gy; gx·gy, gy²]),
 koherencja = √((Jxx−Jyy)² + 4Jxy²) / (Jxx+Jyy),  energia = √(Jxx+Jyy)
 ```
+
+Analiza jest wykonywana w kilku skalach (1, ½, ¼ – dopóki obraz ma ≥350 px), bo kod
+sfotografowany z bliska ma kreski zbyt grube dla jednej skali. Mniejsze skale tylko uzupełniają
+obszary, które nie nakładają się na już znalezione.
 
 Piksele z koherencją > 0,55 i wysoką energią są dzielone na 12 przedziałów kąta (co 15°). Dla każdego
 przedziału maska jest obracana tak, by kreski były pionowe, domykana prostokątem 17×3 (łączenie
