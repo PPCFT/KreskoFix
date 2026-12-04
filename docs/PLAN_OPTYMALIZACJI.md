@@ -99,4 +99,4 @@ Okno jest zbudowane na tkinter/ttk z domyślnym motywem. Plan zmian:
 | 2 ✅ | Pokrycie obszarów, limit i kolejność prób naprawy, odrzucanie Data Matrix, budżet czasu | odzyskiwanie **25–50% szybsze** (zdjęcie z Data Matrix bez zmian), wyniki i skuteczność bez zmian |
 | 3 ✅ | Pula procesów, tryb Auto, przełącznik w GUI, „Odzyskaj ten plik”, kolumny w CSV | folder 16 zdjęć: **39 s zamiast 157 s**; wyniki szybkie po kilku sekundach |
 | 4 ✅ | Nowy wygląd okna: ocena projektu, motyw sv-ttk, kolorowe statusy, większy podgląd, pasek postępu, zrzuty przed/po, odzyskiwanie kilku zaznaczonych zdjęć | okno w stylu Windows 11 (jasne/ciemne), skróty klawiszowe |
-| 5 | Dokumentacja (README, INSTRUKCJA, ALGORYTM, TESTY), CHANGELOG, wersja **2.1.0** | wydanie |
+| 5 ✅ | Dokumentacja (README, INSTRUKCJA, ALGORYTM, TESTY), CHANGELOG, wersja **2.1.0** | wydanie |

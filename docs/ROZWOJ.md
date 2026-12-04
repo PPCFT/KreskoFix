@@ -90,7 +90,7 @@ Lokalnie plik `.exe` można zbudować przez `build.bat` (te same parametry PyIns
 
 1. Utwórz repozytorium i wypchnij kod (`dist/`, `build/`, `przyklady/` i wszystkie obrazy są w
    `.gitignore` – repozytorium celowo nie zawiera zdjęć ani danych zewnętrznych).
-2. Zbuduj `KreskoFix.exe` i dołącz go do wydania w zakładce **Releases** (tag np. `v2.0.0`).
+2. Zbuduj `KreskoFix.exe` i dołącz go do wydania w zakładce **Releases** (tag np. `v2.1.0`).
 3. Opcjonalnie: GitHub Actions z `pytest` na `windows-latest` przy każdym pull requeście.
 
 ## API silnika (użycie we własnym kodzie)

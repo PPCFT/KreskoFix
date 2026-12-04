@@ -3,7 +3,7 @@
 
 APP_NAME = 'KreskoFix'
 APP_ID = 'KreskoFix'
-VERSION = '2.0.0'
+VERSION = '2.1.0'
 AUTHOR = 'Marcin Brzeziński'
 LICENSE = 'MIT'
 YEAR = '2026'

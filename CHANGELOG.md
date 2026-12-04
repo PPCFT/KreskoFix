@@ -1,12 +1,15 @@
 # Historia zmian
 
-## Niewydane
+## 2.1.0 – 2026-12-04
+Najważniejsze: **szybkość** (czytelne kody w ok. 0,5 s na zdjęcie, kilka zdjęć naraz), **tryb Auto** i **nowy wygląd okna**.
+
 ### Dodane
 - **Tryb szybki**: tylko odczyt czytelnych kodów, ok. 0,5 s na zdjęcie 2000×1500 px zamiast
-  10–27 s. Przełącznik w oknie (Szybki / Odzyskiwanie), w wierszu poleceń `--tryb szybki`.
+  10–27 s. Przełącznik w oknie (Szybki / Auto / Odzyskiwanie), w wierszu poleceń `--tryb szybki`.
+  W wierszu poleceń domyślny pozostaje tryb odzyskiwania (jak w 2.0.0).
 - Raport CSV: kolumny **Tryb** i **Czas [s]**.
 - Równoległe odczyty wycinków (pula wątków) także w trybie odzyskiwania.
-- `tools/benchmark_speed.py` – pomiar szybkości obu trybów.
+- `tools/benchmark_speed.py` – pomiar szybkości trybów szybkiego i odzyskiwania.
 - **Szybszy tryb odzyskiwania** (o 25–50% na zdjęciach z kilkoma kodami), bez zmiany wyników:
   kody jeden nad drugim nie są sklejane w jeden obszar, odczytane kody są pomijane przy naprawie,
   szybkie sita odrzucają obszary bez znaku startu i czworokąty bez wzorca „L” Data Matrix,

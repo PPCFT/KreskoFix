@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Pomiar szybkości obu trybów na stałym zestawie syntetycznych zdjęć 2000×1500 px.
+"""Pomiar szybkości trybów szybkiego i odzyskiwania na stałym zestawie syntetycznych zdjęć 2000×1500 px.
 Użycie: python tools/benchmark_speed.py [powtórzenia]"""
 import os
 import sys

@@ -12,7 +12,7 @@ zwykły czytnik nie radzi sobie z rysą przechodzącą przez środek kodu.
 - **Autor:** Marcin Brzeziński
 - **Licencja:** [MIT](LICENSE) (open source)
 - **Platforma:** Windows 10/11 (wersja przenośna `.exe`), a ze źródeł także Linux i macOS
-- **Wersja:** 2.0.0
+- **Wersja:** 2.1.0
 
 ## Możliwości
 

@@ -2,7 +2,9 @@
 
 Cały silnik jest w pliku `barcode_repair.py`. Przetwarzanie jednego zdjęcia (`process()`) składa się
 z pięciu etapów. W trybie **szybkim** (`mode='szybki'`) wykonywany jest tylko odczyt
-(`read_fast`, opis niżej), bez naprawy.
+(`read_fast`, opis niżej), bez naprawy. Wiele zdjęć przetwarza warstwa aplikacji
+(`kreskofix.run_batch`): kilka zdjęć naraz w osobnych procesach, a w trybie **Auto** najpierw
+szybki odczyt wszystkich zdjęć, potem odzyskiwanie (opis w `docs/ROZWOJ.md`).
 
 ## 1. Zwykły odczyt (`read_standard`)
 

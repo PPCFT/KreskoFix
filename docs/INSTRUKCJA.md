@@ -177,6 +177,9 @@ KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery
               [--tryb szybki|auto|odzyskiwanie] [--limit-czasu <sekundy>] [--procesy N]
 ```
 
+`--tryb` – w wierszu poleceń domyślny jest tryb **odzyskiwania** (pełny wynik w jednym przebiegu;
+w oknie programu domyślny jest Auto).
+
 `--procesy` – ile zdjęć przetwarzać naraz (domyślnie automatycznie, `1` = po kolei).
 
 `--limit-czasu` ogranicza czas naprawy jednego zdjęcia (domyślnie 30 s, `0` = bez limitu). Gdy limit

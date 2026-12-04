@@ -63,7 +63,8 @@ KreskoFix.exe działa bez instalacji (Windows 10/11).
      Odzyskiwanie  od razu pełna naprawa uszkodzonych kodów
 5. Kliknij wiersz, żeby zobaczyć podgląd zdjęcia z zaznaczonym kodem.
    Dwuklik otwiera odtworzony kod, prawy klik daje więcej opcji
-   (np. „Odzyskaj ten plik” – pełna naprawa jednego zdjęcia).
+   (np. „Odzyskaj ten plik” – pełna naprawa zdjęcia; Ctrl/Shift + klik
+   zaznacza kilka zdjęć). Menu Widok: motyw jasny / ciemny.
 
 Program odczytuje wszystkie popularne kody (1D, QR, Data Matrix, Aztec, PDF417…)
 i odtwarza uszkodzone kody Code 39, Code 128 i Data Matrix (rysy, brud, przetarcia).
