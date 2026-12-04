@@ -1,0 +1,109 @@
+name: Wydanie
+
+# Tag v* (np. v2.1.0) → testy → budowa KreskoFix.exe na GitHubie → wydanie z plikiem ZIP i sumami SHA-256.
+# Uruchomienie ręczne (workflow_dispatch) buduje tylko paczkę testową (artefakt), bez wydania.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Budowa KreskoFix.exe
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Zależności
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Wersja
+        id: ver
+        run: |
+          $tag = if ('${{ github.ref_type }}' -eq 'tag') { '${{ github.ref_name }}' } else { '' }
+          python tools/check_version.py $tag
+          $v = python -c "import app_info; print(app_info.VERSION)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Testy
+        run: python -m pytest -q
+
+      - name: PyInstaller
+        run: |
+          python -m PyInstaller --noconfirm --onefile --windowed --name KreskoFix `
+            --collect-binaries zxingcpp --version-file "$env:GITHUB_WORKSPACE\version_info.txt" `
+            --exclude-module matplotlib --exclude-module scipy --exclude-module pandas --exclude-module pytest `
+            --distpath dist --workpath build --specpath build kreskofix.py
+
+      - name: Test gotowego pliku .exe
+        run: |
+          python tools/make_examples.py przyklady
+          $p = Start-Process -FilePath dist\KreskoFix.exe -ArgumentList '--cli', 'przyklady', '--wyniki', 'wyniki_exe' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "KreskoFix.exe --cli: kod wyjścia $($p.ExitCode)" }
+          $rows = Import-Csv -Delimiter ';' -Encoding utf8 wyniki_exe\raport.csv
+          $rows | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+          $ok = @($rows | Where-Object { $_.Status -in 'czytelny', 'naprawiony' }).Count
+          $fixed = @($rows | Where-Object { $_.Status -eq 'naprawiony' }).Count
+          if ($ok -lt 4) { throw "Oczekiwano 4 odczytanych kodów, jest $ok" }
+          if ($fixed -lt 3) { throw "Oczekiwano 3 naprawionych kodów, jest $fixed" }
+
+      - name: Paczka ZIP i sumy SHA-256
+        id: pack
+        run: |
+          $v = '${{ steps.ver.outputs.version }}'
+          $dir = "KreskoFix-$v"
+          New-Item -ItemType Directory -Force "pakiet\$dir" | Out-Null
+          Copy-Item dist\KreskoFix.exe "pakiet\$dir\"
+          Copy-Item LICENSE "pakiet\$dir\LICENSE.txt"
+          Copy-Item docs\LICENCJE_ZEWNETRZNE.md "pakiet\$dir\"
+          python tools/release_notes.py --czytaj-mnie $v > "pakiet\$dir\CZYTAJ_MNIE.txt"
+          $zip = "KreskoFix-$v-win64.zip"
+          Compress-Archive -Path "pakiet\$dir" -DestinationPath $zip -CompressionLevel Optimal
+          $sha = @(
+            "$((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower())  $zip",
+            "$((Get-FileHash dist\KreskoFix.exe -Algorithm SHA256).Hash.ToLower())  KreskoFix.exe"
+          )
+          $sha | Set-Content -Encoding ascii SHA256SUMS.txt
+          $sha | Write-Host
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Artefakt
+        uses: actions/upload-artifact@v4
+        with:
+          name: KreskoFix-${{ steps.ver.outputs.version }}-win64
+          path: |
+            ${{ steps.pack.outputs.zip }}
+            SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Wydanie na GitHubie
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $v = '${{ steps.ver.outputs.version }}'
+          python tools/release_notes.py $v SHA256SUMS.txt > notes.md
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag '${{ steps.pack.outputs.zip }}' SHA256SUMS.txt --clobber
+          } else {
+            gh release create $tag '${{ steps.pack.outputs.zip }}' SHA256SUMS.txt --title "KreskoFix $v" --notes-file notes.md --verify-tag
+          }

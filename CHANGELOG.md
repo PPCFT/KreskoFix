@@ -1,5 +1,11 @@
 # Historia zmian
 
+## Niewydane
+### Dodane
+- GitHub Actions: testy na Windows i Linux przy każdej zmianie oraz automatyczna budowa
+  `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.
+- Kontrola spójności numeru wersji (`tools/check_version.py`).
+
 ## 2.0.0 – 2026-12-04
 ### Zmienione
 - Nowa nazwa programu: **KreskoFix** (plik `KreskoFix.exe`, skrypt `kreskofix.py`).

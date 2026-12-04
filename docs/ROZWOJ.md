@@ -20,6 +20,9 @@
 ├── tools/benchmark.py      pomiar skuteczności 1D na N losowych uszkodzonych kodach
 ├── tools/benchmark_dm.py   pomiar skuteczności Data Matrix (smuga 10–40% wysokości)
 ├── tools/make_examples.py  generuje syntetyczne zdjęcia przykładowe (repozytorium nie zawiera zdjęć)
+├── tools/check_version.py  kontrola spójności wersji (app_info, version_info, CHANGELOG, tag)
+├── tools/release_notes.py  opis wydania i CZYTAJ_MNIE.txt do paczki ZIP
+├── .github/workflows/      GitHub Actions: testy.yml (testy), wydanie.yml (budowa .exe i wydanie)
 ├── docs/                   dokumentacja
 ├── build.bat               budowanie przenośnego KreskoFix.exe
 ├── version_info.txt        metadane pliku .exe (autor, wersja)
@@ -61,6 +64,27 @@ build.bat
 Wynik: `dist\KreskoFix.exe` (jeden plik, ok. 80 MB, Python i biblioteki w środku).
 Metadane pliku (autor, wersja, opis) pochodzą z `version_info.txt`. Przy zmianie wersji zaktualizuj
 `app_info.py`, `version_info.txt` i `CHANGELOG.md`.
+
+## Ciągła integracja (GitHub Actions)
+
+| Workflow | Kiedy | Co robi |
+|---|---|---|
+| `.github/workflows/testy.yml` | każdy push do `main`, pull request, ręcznie | `pytest` na Windows (Python 3.13) i Linux (3.13 oraz 3.10 – najstarsza obsługiwana), kontrola spójności wersji |
+| `.github/workflows/wydanie.yml` | tag `v*`, ręcznie | testy → budowa `KreskoFix.exe` (PyInstaller) → test gotowego `.exe` na przykładach → ZIP + `SHA256SUMS.txt` → wydanie na GitHubie (przy tagu) albo artefakt do pobrania (ręcznie) |
+
+### Jak wydać nową wersję
+1. Zmień numer w `app_info.py` i `version_info.txt` (cztery miejsca), dopisz sekcję
+   `## X.Y.Z – data` w `CHANGELOG.md`.
+2. Sprawdź: `python tools/check_version.py vX.Y.Z`.
+3. Commit, potem tag i wysłanie:
+   ```bash
+   git tag -a vX.Y.Z -m "KreskoFix X.Y.Z"
+   git push origin main vX.Y.Z
+   ```
+4. GitHub Actions zbuduje plik `.exe` i utworzy wydanie z opisem z `CHANGELOG.md`
+   (`tools/release_notes.py`). Jeśli wydanie dla tagu już istnieje, pliki zostaną do niego dołączone.
+
+Lokalnie plik `.exe` można zbudować przez `build.bat` (te same parametry PyInstallera).
 
 ## Publikacja na GitHubie
 

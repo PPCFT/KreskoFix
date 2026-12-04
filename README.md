@@ -1,5 +1,9 @@
 # KreskoFix
 
+[![Testy](https://github.com/PPCFT/KreskoFix/actions/workflows/testy.yml/badge.svg)](https://github.com/PPCFT/KreskoFix/actions/workflows/testy.yml)
+[![Wydanie](https://img.shields.io/github/v/release/PPCFT/KreskoFix?label=wydanie)](https://github.com/PPCFT/KreskoFix/releases/latest)
+[![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue.svg)](LICENSE)
+
 Program do odczytu kodów kreskowych i 2D ze zdjęć oraz do **odtwarzania uszkodzonych kodów
 Code 39, Code 128 i Data Matrix**: porysowanych, zabrudzonych, przetartych, częściowo zerwanych etykiet.
 Typowe zastosowanie to etykiety sterowników samochodowych, podzespołów i części, na których
@@ -46,7 +50,9 @@ Szczegóły: [docs/ALGORYTM.md](docs/ALGORYTM.md).
 ## Szybki start
 
 ### Wersja przenośna (Windows)
-1. Pobierz `KreskoFix.exe` z zakładki **Releases**.
+1. Pobierz `KreskoFix-<wersja>-win64.zip` z zakładki [**Releases**](https://github.com/PPCFT/KreskoFix/releases/latest)
+   i rozpakuj. Plik `.exe` jest budowany automatycznie przez GitHub Actions z kodu danego wydania,
+   a sumy SHA-256 są podane przy wydaniu.
 2. Uruchom plik i kliknij **Folder…** albo **Pliki…**.
 3. Kliknij **▶ Start**.
 

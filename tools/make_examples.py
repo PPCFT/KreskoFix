@@ -17,7 +17,7 @@ os.makedirs(out, exist_ok=True)
 items = {
     'etykieta_vin_code39.png': damaged_photo('Code 39', c39_symbols('I1HGBH41JXMN109186'), seed=3, mode='harsh'),
     'czesc_pn_code128.png': damaged_photo('Code 128', c128_values('PN-4711-0815-AB'), seed=5, mode='harsh'),
-    'sterownik_dm_smuga.png': dm_photo('SN 2026-000123 PN AB1234567', seed=4, smear=0.15, rect=True)[0],
+    'sterownik_dm_smuga.png': dm_photo('SN 2026-000123 PN AB1234567', seed=5, smear=0.18, rect=True)[0],
 }
 qr = zxing_image('https://example.com/kreskofix', 'QRCode', scale=6)
 items['qr_czytelny.png'] = cv2.copyMakeBorder(qr, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)
