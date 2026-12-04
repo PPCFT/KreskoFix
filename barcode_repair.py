@@ -1099,6 +1099,17 @@ def _zxing(img, invert=False, denoise=False, linear=False):
 
 
 _POOL = None
+_THREADS = None
+
+
+def set_threads(n):
+    """Liczba wątków odczytu w tym procesie (przy przetwarzaniu kilku zdjęć naraz
+    w osobnych procesach każdy dostaje część rdzeni)."""
+    global _POOL, _THREADS
+    _THREADS = max(1, int(n))
+    if _POOL is not None:
+        _POOL.shutdown(wait=False)
+        _POOL = None
 
 
 def _pool():
@@ -1107,7 +1118,7 @@ def _pool():
     global _POOL
     if _POOL is None:
         from concurrent.futures import ThreadPoolExecutor
-        _POOL = ThreadPoolExecutor(max_workers=max(2, min(8, (os.cpu_count() or 2))))
+        _POOL = ThreadPoolExecutor(max_workers=_THREADS or max(2, min(8, (os.cpu_count() or 2))))
     return _POOL
 
 

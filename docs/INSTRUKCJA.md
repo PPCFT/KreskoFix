@@ -58,29 +58,40 @@ Przełącznik obok przycisku **Start**:
 | Tryb | Co robi | Czas na zdjęcie (2000×1500 px) |
 |---|---|---|
 | **Szybki** | Odczytuje tylko czytelne kody (także pod kątem, małe i lekko rozmyte). Nie naprawia uszkodzonych. | ok. 0,5 s |
-| **Odzyskiwanie** | Wszystko to, co szybki, oraz naprawa uszkodzonych Code 39, Code 128 i Data Matrix. | kilka–kilkanaście sekund |
+| **Auto** (domyślny) | Najpierw szybki odczyt **wszystkich** zdjęć – wyniki od razu w tabeli. Potem w tle pełna naprawa każdego zdjęcia; jego wiersze są zastępowane wynikami naprawy. | wyniki szybkie po kilku sekundach, pełne jak w trybie odzyskiwania |
+| **Odzyskiwanie** | Od razu pełny odczyt i naprawa uszkodzonych Code 39, Code 128 i Data Matrix. | kilka–kilkanaście sekund |
 
-Gdy masz dużo zdjęć z czytelnymi kodami, użyj trybu **szybkiego**. Zdjęcia, na których tryb szybki
-nie znalazł kodu (uwaga *„spróbuj trybu odzyskiwania”*), sprawdź potem w trybie **odzyskiwania**.
+Kilka zdjęć jest przetwarzanych **naraz** (osobne procesy, wszystkie rdzenie procesora – do 6 zdjęć
+jednocześnie). Na komputerze z 16 rdzeniami folder 16 zdjęć 2000×1500 px w trybie odzyskiwania
+zajmuje ok. 40 s zamiast 160 s.
+
+W trybie **Auto** możesz kliknąć **Zatrzymaj**, gdy wyniki szybkie Ci wystarczą – zostaną w tabeli
+i w raporcie. W trybie **szybkim** zdjęcie, na którym kodu nie znaleziono (uwaga *„spróbuj trybu
+odzyskiwania”*), napraw prawym klikiem → **Odzyskaj ten plik**.
 
 ### Start i praca
 **▶ Start** uruchamia przetwarzanie. Lista zdjęć zostaje na ekranie i jest uzupełniana na bieżąco:
 - *oczekuje* – zdjęcie czeka w kolejce,
-- *przetwarzanie… 3 s* – zdjęcie jest właśnie sprawdzane (wiersz podświetlony, z licznikiem czasu),
+- *przetwarzanie… 3 s* – zdjęcie jest właśnie sprawdzane (wiersz podświetlony, z licznikiem czasu;
+  przy kilku zdjęciach naraz podświetlonych jest kilka wierszy),
 - po zakończeniu wiersz dostaje wynik. Jeśli na zdjęciu jest kilka kodów, pod nim pojawiają się
-  kolejne wiersze.
+  kolejne wiersze,
+- w trybie **Auto** pod wynikami szybkimi jest wiersz *czeka na odzyskiwanie*, a potem
+  *odzyskiwanie… 5 s*. Po naprawie wiersze zdjęcia są zastępowane pełnymi wynikami.
 
 W trakcie pracy można klikać wiersze i oglądać zdjęcia; podgląd sam się odświeża, gdy pojawi się
 wynik dla oglądanego zdjęcia. Pasek postępu i dziennik pokazują całość pracy.
-**■ Zatrzymaj** kończy pracę po bieżącym zdjęciu. Pozostałe zdjęcia dostają status *pominięty*,
-a raport obejmuje już przetworzone.
+**■ Zatrzymaj** kończy pracę po zdjęciach, które są właśnie sprawdzane. Pozostałe dostają status
+*pominięty*, a raport obejmuje już przetworzone (w trybie Auto – co najmniej wyniki szybkie).
 
 ### Tabela wyników i podgląd
 - **Kliknięcie wiersza**: podgląd zdjęcia po prawej. Wybrany kod ma pogrubioną ramkę, a pod
   zdjęciem widać odtworzony kod.
 - **Dwuklik na wierszu**: otwiera odtworzony kod PNG w domyślnej przeglądarce obrazów.
 - **Dwuklik na podglądzie**: otwiera oryginalne zdjęcie.
-- **Prawy klik**: kopiowanie treści kodu do schowka, otwarcie kodu PNG albo oryginalnego zdjęcia.
+- **Prawy klik**: kopiowanie treści kodu do schowka, otwarcie kodu PNG albo oryginalnego zdjęcia
+  oraz **Odzyskaj ten plik** – pełna naprawa wybranego zdjęcia (np. po trybie szybkim). Wyniki
+  zastępują wiersze tego zdjęcia, a `raport.csv` jest zapisywany ponownie.
 
 Kolory: zielony = czytelny, pomarańczowy = naprawiony, czerwony = częściowy, szary = brak kodów.
 
@@ -132,8 +143,10 @@ Przy przetwarzaniu podfolderów ich struktura jest odwzorowana w folderze wynik�
 
 ```
 KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery] [--znane "tekst1;tekst2"]
-              [--tryb szybki|odzyskiwanie] [--limit-czasu <sekundy>]
+              [--tryb szybki|auto|odzyskiwanie] [--limit-czasu <sekundy>] [--procesy N]
 ```
+
+`--procesy` – ile zdjęć przetwarzać naraz (domyślnie automatycznie, `1` = po kolei).
 
 `--limit-czasu` ogranicza czas naprawy jednego zdjęcia (domyślnie 30 s, `0` = bez limitu). Gdy limit
 zostanie przekroczony, w kolumnie Uwagi pojawia się *„sprawdzanie przerwane po limicie czasu”*.

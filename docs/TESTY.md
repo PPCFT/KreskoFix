@@ -6,8 +6,8 @@
 python -m pytest -q
 ```
 
-Wynik po etapie 2 (przyspieszenie odzyskiwania): **221 testów zaliczonych**, 4 pominięte (razem 225),
-czas ok. 1,5 min.
+Wynik po etapie 3 (przetwarzanie równoległe, tryb Auto): **226 testów zaliczonych**, 4 pominięte
+(razem 230), czas ok. 2 min.
 Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduje je w trybie Full ASCII.
 
 | Plik | Liczba | Co sprawdza |
@@ -20,6 +20,7 @@ Pominięte są porównania znaków `$ / + %` Code 39 z zxing-cpp, bo zxing koduj
 | `test_datamatrix.py` | 60 | Data Matrix: ciało GF(256), Reed–Solomon z błędami i wymazaniami (200 losowych przypadków), przykład z ISO/IEC 16022, wszystkie 30 rozmiarów a zxing-cpp, tryby treści, ECI, GS1, dopełnienie, naprawa z wymazaniami, hipotezy dopełnienia i znanego fragmentu, odczyt częściowy, zdjęcia czyste i ze smugą, **brak błędnych „naprawionych”**, wklejanie |
 | `test_modes.py` | 23 | Tryb szybki: wszystkie 12 formatów, gruby kod 1D pod kątem, mały rozmyty QR, kilka kodów na zdjęciu, **nigdy „naprawiony”** (4 przypadki), uszkodzony kod czytany dopiero w trybie odzyskiwania, czas na dużym zdjęciu bez kodów, `--tryb` i kolumny Tryb/Czas w raporcie |
 | `test_speed.py` | 6 | Kody jeden nad drugim nie są sklejane w jeden obszar, profile wierszy (wersja wektorowa = wzorcowa), sito startu, zamalowanie odczytanych kodów, sito „L” Data Matrix, limit czasu (także `--limit-czasu`) |
+| `test_batch.py` | 5 | Równolegle = po kolei (te same wyniki), tryb Auto (najpierw wszystkie wyniki szybkie, potem naprawa, raport z wynikami naprawy), przejście na pracę po kolei, gdy procesy nie działają, `--tryb auto`, `--procesy` |
 | `test_app.py` | 10 | Wybór folderu, podfolderów, jednego i wielu plików (bez duplikatów, z pominięciem folderu wyników), raport CSV, pliki wynikowe, zatrzymanie, podgląd, `--cli`, dane autora |
 
 ## Szybkość trybów
@@ -48,6 +49,18 @@ Na prawdziwych zdjęciach (2000×1500 px) tryb szybki zajmuje ok. 0,6 s. Tryb od
 | uszkodzony Data Matrix (odczyt częściowy) | 14,2 s | 14,1 s |
 | QR | 11,9 s | 8,4 s |
 | Code 39 pod kątem | 9,3 s | 6,8 s |
+
+Folder 16 zdjęć (4 przykłady syntetyczne + po 4 kopie trzech zdjęć 2000×1500 px), komputer
+32-wątkowy, z wiersza poleceń:
+
+| Tryb | Po kolei (`--procesy 1`) | Naraz (`--procesy 6`) |
+|---|---|---|
+| odzyskiwanie | 157 s | **39 s** |
+| szybki | 11,2 s | **4,3 s** |
+| auto | – | **43 s** (wyniki szybkie po ok. 4 s) |
+
+We wszystkich wariantach te same kody (28, w tym 7 naprawionych). Wersja `.exe` (tryb auto,
+4 procesy): 56 s, te same wyniki.
 
 Wyniki odczytu są identyczne. Skuteczność naprawy bez zmian: benchmark *harsh* 82% naprawionych
 (40 przypadków, czas 107 s → 90 s), *band* 100% (56 s → 40 s), Data Matrix jak w tabeli niżej,

@@ -11,6 +11,11 @@
   kody jeden nad drugim nie są sklejane w jeden obszar, odczytane kody są pomijane przy naprawie,
   szybkie sita odrzucają obszary bez znaku startu i czworokąty bez wzorca „L” Data Matrix,
   Data Matrix szukany równolegle z naprawą 1D.
+- **Tryb Auto** (domyślny w oknie): najpierw szybki odczyt wszystkich zdjęć, potem w tle pełna
+  naprawa – wiersze zdjęcia są zastępowane jej wynikami. `--tryb auto` w wierszu poleceń.
+- **Kilka zdjęć naraz** w osobnych procesach (do 6, wszystkie rdzenie): folder 16 zdjęć w trybie
+  odzyskiwania 39 s zamiast 157 s. `--procesy N`. Gdy procesów nie da się uruchomić – praca po kolei.
+- Menu prawego przycisku: **Odzyskaj ten plik** – pełna naprawa jednego zdjęcia.
 - **Limit czasu** naprawy jednego zdjęcia (domyślnie 30 s, `--limit-czasu`), z uwagą w raporcie.
 - GitHub Actions: testy na Windows i Linux przy każdej zmianie oraz automatyczna budowa
   `KreskoFix.exe` z testem gotowego pliku i publikacją wydania (ZIP + SHA-256) po nadaniu tagu.

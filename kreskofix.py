@@ -156,34 +156,143 @@ def write_report(out_root, rows):
     return p
 
 
-def run_batch(paths, out_root, opts, log=print, on_row=None, on_progress=None, on_file=None, stop=None):
+MODES = ('szybki', 'auto', 'odzyskiwanie')
+MODE_LABEL = {'szybki': 'szybki', 'auto': 'auto', 'odzyskiwanie': 'odzyskiwanie'}
+
+
+def default_workers(n_files):
+    """Ile zdjęć przetwarzać naraz (osobne procesy). Każdy proces zajmuje ok. 300–500 MB RAM."""
+    if n_files < 2:
+        return 1
+    return max(1, min(n_files, (os.cpu_count() or 2) // 2, 6))
+
+
+def _worker_init(threads):
+    br.set_threads(threads)
+
+
+def _error_row(f, base, e):
+    return dict(plik=os.path.relpath(f, base), nr='', format='', tresc='', status='błąd',
+                uwagi=str(e), obraz='', src=f, polygon=None)
+
+
+def _work(f, base, out_root, opts):
+    """Przetworzenie jednego zdjęcia (także w osobnym procesie). Zwraca (plik, wiersze, dziennik)."""
+    logs = []
+    try:
+        rows = process_file(f, base, out_root, opts, logs.append)
+    except Exception as e:
+        rows = [_error_row(f, base, e)]
+        logs += ['  BŁĄD: ' + str(e), traceback.format_exc()]
+    return f, rows, logs
+
+
+def run_batch(paths, out_root, opts, log=print, on_row=None, on_progress=None, on_file=None, stop=None,
+              on_rows=None, workers=None):
+    """Przetwarza zdjęcia; tryb opts['tryb']: 'szybki', 'odzyskiwanie' albo 'auto'
+    (najpierw szybki dla wszystkich zdjęć, potem odzyskiwanie – wiersze zdjęcia są zastępowane).
+    Kilka zdjęć naraz w osobnych procesach (workers; None = automatycznie, 1 = po kolei).
+    Zdarzenia: on_file(plik, etap) – start zdjęcia; on_rows(plik, wiersze, ostateczne);
+    on_row(wiersz) – każdy ostateczny wiersz; on_progress(i, n)."""
     items = collect_inputs(paths, opts.get('recursive', False), out_root)
-    log(f'Zdjęć do przetworzenia: {len(items)}')
+    mode = opts.get('tryb', 'odzyskiwanie')
+    if mode not in MODES:
+        raise ValueError(f'nieznany tryb: {mode}')
+    phases = ['szybki', 'odzyskiwanie'] if mode == 'auto' else [mode]
+    workers = default_workers(len(items)) if workers is None else max(1, int(workers))
+    workers = min(workers, max(1, len(items)))
+    log(f'Zdjęć do przetworzenia: {len(items)}' + (f' (naraz: {workers})' if workers > 1 else ''))
     os.makedirs(out_root, exist_ok=True)
-    all_rows = []
+    rel = {f: os.path.relpath(f, base) for f, base in items}
+    final = {}
     t0 = time.time()
-    for i, (f, base) in enumerate(items, 1):
-        if stop is not None and stop.is_set():
-            log('Przerwano.')
-            break
-        if on_file:
-            on_file(f)
-        log(f'[{i}/{len(items)}] {os.path.relpath(f, base)}')
-        try:
-            rows = process_file(f, base, out_root, opts, log)
-        except Exception as e:
-            rows = [dict(plik=os.path.relpath(f, base), nr='', format='', tresc='', status='błąd',
-                         uwagi=str(e), obraz='', src=f, polygon=None)]
-            log('  BŁĄD: ' + str(e))
-            log(traceback.format_exc())
+    total = len(items) * len(phases)
+    done_n = [0]
+    ex = None
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        threads = max(2, min(8, (os.cpu_count() or 2) // workers))
+        ex = ProcessPoolExecutor(workers, initializer=_worker_init, initargs=(threads,))
+
+    def finished(f, rows, logs, phase, last):
+        log(f'[{done_n[0] + 1}/{total}] {rel[f]}' + (f'  ({phase})' if len(phases) > 1 else ''))
+        for line in logs:
+            log(line)
         for r in rows:
             if r['nr'] != '':
                 log(f"  {r['nr']}. {r['format']}: {r['tresc']}  [{r['status']}] {r['uwagi']}")
-            if on_row:
+        final[f] = rows
+        if on_rows:
+            on_rows(f, rows, last)
+        if last and on_row:
+            for r in rows:
                 on_row(r)
-        all_rows += rows
+        done_n[0] += 1
         if on_progress:
-            on_progress(i, len(items))
+            on_progress(done_n[0], total)
+
+    try:
+        for pi, phase in enumerate(phases):
+            last = pi == len(phases) - 1
+            popts = dict(opts, tryb=phase)
+            todo = list(items)
+            if ex is None:
+                for f, base in todo:
+                    if stop is not None and stop.is_set():
+                        break
+                    if on_file:
+                        on_file(f, phase)
+                    finished(*_work(f, base, out_root, popts), phase, last)
+            else:
+                from concurrent.futures import FIRST_COMPLETED, wait
+                from concurrent.futures.process import BrokenProcessPool
+                pending = {}
+                it = iter(todo)
+
+                def submit_next():
+                    if stop is not None and stop.is_set():
+                        return
+                    for f, base in it:
+                        if on_file:
+                            on_file(f, phase)
+                        pending[ex.submit(_work, f, base, out_root, popts)] = (f, base)
+                        return
+                for _ in range(workers):
+                    submit_next()
+                broken = []
+                while pending:
+                    done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                    for fu in done:
+                        f, base = pending.pop(fu)
+                        try:
+                            res = fu.result()
+                        except BrokenProcessPool:
+                            broken.append((f, base))
+                            continue
+                        except Exception as e:
+                            res = (f, [_error_row(f, base, e)], ['  BŁĄD: ' + str(e)])
+                        finished(*res, phase, last)
+                        if not broken:
+                            submit_next()
+                if broken:
+                    # procesy nie działają (np. zablokowane przez program antywirusowy) –
+                    # reszta zdjęć po kolei w tym procesie
+                    log('  Uwaga: przetwarzanie równoległe niedostępne, dalej po kolei.')
+                    ex.shutdown(wait=False, cancel_futures=True)
+                    ex = None
+                    for f, base in broken + list(it):
+                        if stop is not None and stop.is_set():
+                            break
+                        if on_file:
+                            on_file(f, phase)
+                        finished(*_work(f, base, out_root, popts), phase, last)
+            if stop is not None and stop.is_set():
+                log('Przerwano.')
+                break
+    finally:
+        if ex is not None:
+            ex.shutdown(wait=True, cancel_futures=True)
+    all_rows = [r for f, _ in items if f in final for r in final[f]]
     rep = write_report(out_root, all_rows)
     log(f'Gotowe w {time.time() - t0:.0f} s. Raport: {rep}')
     return all_rows
@@ -222,8 +331,8 @@ def gui():
     root.minsize(900, 560)
     q = queue.Queue()
     stop = threading.Event()
-    st = dict(thread=None, row_of={}, item_of={}, last_of={}, cur=None, inputs=[], files=[],
-              photo=None, pimg=None, shown=None)
+    st = dict(thread=None, row_of={}, items={}, base_of={}, final=set(), spin={}, inputs=[], files=[],
+              photo=None, pimg=None, shown=None, mode='auto', nfiles=0, out='')
 
     v_in = tk.StringVar()
     v_out = tk.StringVar()
@@ -231,7 +340,7 @@ def gui():
     v_paste = tk.BooleanVar(value=True)
     v_prev = tk.BooleanVar(value=True)
     v_known = tk.StringVar()
-    v_mode = tk.StringVar(value='odzyskiwanie')
+    v_mode = tk.StringVar(value='auto')
     v_status = tk.StringVar(value='Wybierz folder albo pliki ze zdjęciami.')
 
     # ---- wybór wejścia
@@ -269,13 +378,14 @@ def gui():
             return
         items = collect_inputs(st['inputs'], v_rec.get(), v_out.get())
         tree.delete(*tree.get_children())
-        st['row_of'], st['item_of'], st['last_of'], st['cur'] = {}, {}, {}, None
+        st['row_of'], st['items'], st['base_of'], st['final'], st['spin'] = {}, {}, {}, set(), {}
         for f, base in items:
             r = dict(plik=os.path.relpath(f, base), nr='', format='', tresc='', status='oczekuje',
                      uwagi='', obraz='', src=f, polygon=None)
             it = tree.insert('', 'end', values=tuple(r[c] for c in cols), tags=('oczekuje',))
             st['row_of'][it] = r
-            st['item_of'][f] = it
+            st['items'][f] = [it]
+            st['base_of'][f] = base
         v_status.set(f'Zdjęć do przetworzenia: {len(items)}. Kliknij „Start”.')
         if items:
             tree.selection_set(tree.get_children()[0])
@@ -299,7 +409,9 @@ def gui():
             '1. Wybierz folder albo pliki ze zdjęciami (menu Plik lub przyciski).\n'
             '2. Wybierz tryb i kliknij „Start”:\n'
             '   Szybki – tylko czytelne kody, ułamek sekundy na zdjęcie,\n'
-            '   Odzyskiwanie – także naprawa uszkodzonych kodów (kilka–kilkanaście sekund).\n'
+            '   Auto – najpierw szybki odczyt wszystkich zdjęć, potem w tle naprawa uszkodzonych,\n'
+            '   Odzyskiwanie – od razu pełna naprawa (kilka–kilkanaście sekund na zdjęcie).\n'
+            '   Kilka zdjęć jest przetwarzanych naraz (wszystkie rdzenie procesora).\n'
             '3. Kliknij wiersz w tabeli, aby zobaczyć zdjęcie z zaznaczonym kodem.\n'
             '   Dwuklik otwiera odtworzony kod (PNG), prawy klik – więcej opcji.\n\n'
             'Data Matrix: nieczytelne bajty są pomijane i odtwarzane korekcją błędów.\n'
@@ -351,10 +463,10 @@ def gui():
     bar = ttk.Frame(frm)
     bar.grid(row=3, column=0, columnspan=3, sticky='ew', pady=4)
     ttk.Label(bar, text='Tryb:').pack(side='left')
-    ttk.Radiobutton(bar, text='Szybki (tylko czytelne kody)', value='szybki',
-                    variable=v_mode).pack(side='left', padx=(4, 8))
-    ttk.Radiobutton(bar, text='Odzyskiwanie (także naprawa uszkodzonych)', value='odzyskiwanie',
-                    variable=v_mode).pack(side='left', padx=(0, 16))
+    for val, txt in (('szybki', 'Szybki'), ('auto', 'Auto (szybki, potem naprawa)'),
+                     ('odzyskiwanie', 'Odzyskiwanie')):
+        ttk.Radiobutton(bar, text=txt, value=val, variable=v_mode).pack(side='left', padx=(4, 4))
+    ttk.Frame(bar, width=12).pack(side='left')
     b_start = ttk.Button(bar, text='▶  Start')
     b_start.pack(side='left')
     b_stop = ttk.Button(bar, text='■  Zatrzymaj', state='disabled', command=stop.set)
@@ -392,6 +504,7 @@ def gui():
                      ('pominięty', '#999999')):
         tree.tag_configure(tag, foreground=col)
     tree.tag_configure('praca', foreground='#0b57d0', background='#fff4cc')
+    tree.tag_configure('czeka', foreground='#0b57d0')
     left.add(tf, weight=3)
     log_box = tk.Text(left, height=7, wrap='none', font=('Consolas', 9))
     left.add(log_box, weight=1)
@@ -484,6 +597,8 @@ def gui():
     menu.add_command(label='Kopiuj treść kodu', command=copy_text)
     menu.add_command(label='Otwórz odtworzony kod (PNG)', command=open_code)
     menu.add_command(label='Otwórz oryginalne zdjęcie', command=open_photo)
+    menu.add_separator()
+    menu.add_command(label='Odzyskaj ten plik (pełna naprawa)', command=lambda: recover_one())
     tree.bind('<Double-1>', open_code)
 
     def popup(e):
@@ -500,13 +615,21 @@ def gui():
 
     def worker(paths, out, opts):
         try:
-            run_batch(paths, out, opts, log, on_row=lambda r: q.put(('row', r)),
+            run_batch(paths, out, opts, log,
                       on_progress=lambda i, n: q.put(('prog', (i, n))),
-                      on_file=lambda f: q.put(('file', f)), stop=stop)
+                      on_file=lambda f, ph: q.put(('file', (f, ph))),
+                      on_rows=lambda f, rows, fin: q.put(('rows', (f, rows, fin))), stop=stop)
         except Exception as e:
             log('BŁĄD: ' + str(e))
             log(traceback.format_exc())
         q.put(('done', None))
+
+    def busy():
+        return bool(st['thread'] and st['thread'].is_alive())
+
+    def opts_now(mode):
+        return dict(recursive=v_rec.get(), paste=v_paste.get(), preview=v_prev.get(),
+                    known=parse_known(v_known.get()), tryb=mode)
 
     def start():
         if not st['inputs']:
@@ -515,7 +638,7 @@ def gui():
         out = v_out.get().strip() or default_out(st['inputs'])
         v_out.set(out)
         refresh_pending()     # lista zdjęć zostaje; wiersze są uzupełniane w trakcie pracy
-        if not st['item_of']:
+        if not st['items']:
             messagebox.showwarning(APP_NAME, 'Brak zdjęć do przetworzenia.')
             return
         log_box.delete('1.0', 'end')
@@ -523,12 +646,88 @@ def gui():
         b_start.configure(state='disabled')
         b_stop.configure(state='normal')
         pb['value'] = 0
+        st['mode'], st['nfiles'], st['out'] = v_mode.get(), len(st['items']), out
         v_status.set('Przetwarzanie…')
-        opts = dict(recursive=v_rec.get(), paste=v_paste.get(), preview=v_prev.get(),
-                    known=parse_known(v_known.get()), tryb=v_mode.get())
-        st['thread'] = threading.Thread(target=worker, args=(list(st['inputs']), out, opts), daemon=True)
+        st['thread'] = threading.Thread(target=worker, args=(list(st['inputs']), out, opts_now(v_mode.get())),
+                                        daemon=True)
         st['thread'].start()
     b_start.configure(command=start)
+
+    def recover_one():
+        """Pełna naprawa jednego zdjęcia (np. po trybie szybkim)."""
+        r = sel_row()
+        if not r:
+            return
+        if busy():
+            messagebox.showinfo(APP_NAME, 'Poczekaj na zakończenie bieżącej pracy albo ją zatrzymaj.')
+            return
+        src = r['src']
+        base = st['base_of'].get(src, os.path.dirname(src))
+        out = v_out.get().strip() or default_out(st['inputs'])
+        v_out.set(out)
+        st['out'] = out
+
+        def job():
+            q.put(('file', (src, 'odzyskiwanie')))
+            f, rows, logs = _work(src, base, out, opts_now('odzyskiwanie'))
+            for line in [f'Odzyskiwanie: {os.path.relpath(src, base)}'] + logs:
+                q.put(('log', line))
+            q.put(('rows', (f, rows, True)))
+            q.put(('one_done', None))
+        b_start.configure(state='disabled')
+        st['thread'] = threading.Thread(target=job, daemon=True)
+        st['thread'].start()
+
+    WAIT = 'czeka na odzyskiwanie'
+
+    def set_file_rows(src, rows, final):
+        """Zastępuje wiersze zdjęcia nowymi wynikami (w trybie Auto najpierw szybkimi)."""
+        its = [it for it in st['items'].get(src, []) if tree.exists(it)]
+        was_sel = tree.focus() in its
+        disp = list(rows)
+        if not final:
+            disp.append(dict(disp[0] if disp else {}, nr='', format='', tresc='', status=WAIT, uwagi='',
+                             obraz='', src=src, polygon=None, plik=(disp[0]['plik'] if disp else '')))
+        if not its:
+            its = [tree.insert('', 'end')]
+        first = its[0]
+        for it in its[1:]:
+            tree.delete(it)
+            st['row_of'].pop(it, None)
+            st['spin'].pop(it, None)
+        st['spin'].pop(first, None)
+        new = []
+        for k, r in enumerate(disp):
+            tag = 'czeka' if r['status'] == WAIT else r['status']
+            if k == 0:
+                it = first
+                tree.item(it, values=tuple(r[c] for c in cols), tags=(tag,))
+            else:
+                it = tree.insert('', tree.index(new[-1]) + 1, values=tuple(r[c] for c in cols), tags=(tag,))
+            st['row_of'][it] = r
+            new.append(it)
+        st['items'][src] = new
+        if final:
+            st['final'].add(src)
+        if was_sel or not tree.focus():
+            tree.selection_set(first)
+            tree.focus(first)
+        if sel_row() and sel_row()['src'] == src:
+            show_preview()                    # odśwież ramki na oglądanym zdjęciu
+
+    def mark_skipped():
+        for it in list(st['row_of']):
+            r = st['row_of'][it]
+            if tree.exists(it) and (r['status'] in ('oczekuje', WAIT) or it in st['spin']):
+                r['status'] = 'pominięty'
+                tree.set(it, 'status', 'pominięty')
+                tree.item(it, tags=('pominięty',))
+        st['spin'].clear()
+
+    def summary():
+        rows = all_rows()
+        cnt = {s_: sum(1 for r in rows if r['status'] == s_) for s_ in ('czytelny', 'naprawiony', 'częściowy')}
+        return (f"Czytelne: {cnt['czytelny']}, naprawione: {cnt['naprawiony']}, częściowe: {cnt['częściowy']}.")
 
     def poll():
         try:
@@ -538,56 +737,52 @@ def gui():
                     log_box.insert('end', val + '\n')
                     log_box.see('end')
                 elif kind == 'file':
-                    it = st['item_of'].get(val)
-                    if it:
-                        st['cur'] = (it, time.time())
-                        tree.set(it, 'status', 'przetwarzanie…')
+                    f, phase = val
+                    its = [it for it in st['items'].get(f, []) if tree.exists(it)]
+                    if its:
+                        last = its[-1]
+                        it = last if st['row_of'].get(last, {}).get('status') == WAIT else its[0]
+                        label = 'odzyskiwanie…' if phase == 'odzyskiwanie' else 'przetwarzanie…'
+                        st['spin'][it] = (label, time.time())
+                        tree.set(it, 'status', label)
                         tree.item(it, tags=('praca',))
                         tree.see(it)
-                elif kind == 'row':
-                    src = val['src']
-                    if src in st['last_of']:          # kolejny kod z tego samego zdjęcia
-                        it = tree.insert('', tree.index(st['last_of'][src]) + 1,
-                                         values=tuple(val[c] for c in cols), tags=(val['status'],))
-                    elif src in st['item_of']:        # pierwszy wynik zastępuje wiersz „oczekuje”
-                        it = st['item_of'][src]
-                        tree.item(it, values=tuple(val[c] for c in cols), tags=(val['status'],))
-                    else:
-                        it = tree.insert('', 'end', values=tuple(val[c] for c in cols), tags=(val['status'],))
-                    st['row_of'][it] = val
-                    st['last_of'][src] = it
-                    if st['cur'] and st['cur'][0] == st['item_of'].get(src):
-                        st['cur'] = None
-                    if not tree.focus():
-                        tree.selection_set(it)
-                        tree.focus(it)
-                    elif sel_row() and sel_row()['src'] == src:
-                        show_preview()                # odśwież ramki na oglądanym zdjęciu
+                elif kind == 'rows':
+                    set_file_rows(*val)
                 elif kind == 'prog':
                     i, n = val
                     pb['maximum'] = max(n, 1)
                     pb['value'] = i
-                    v_status.set(f'Przetworzono {i} z {n} zdjęć')
+                    nf = max(1, st['nfiles'])
+                    if st['mode'] == 'auto':
+                        if i <= nf:
+                            v_status.set(f'Etap 1 z 2 (szybki odczyt): {i} z {nf} zdjęć')
+                        else:
+                            v_status.set(f'Etap 2 z 2 (naprawa): {i - nf} z {nf} zdjęć.  '
+                                         f'Wyniki szybkie są już w tabeli. ' + summary())
+                    else:
+                        v_status.set(f'Przetworzono {i} z {n} zdjęć')
                 elif kind == 'done':
                     b_start.configure(state='normal')
                     b_stop.configure(state='disabled')
-                    st['cur'] = None
-                    for src, it in st['item_of'].items():   # niezrobione po „Zatrzymaj”
-                        if src not in st['last_of'] and tree.exists(it):
-                            tree.set(it, 'status', 'pominięty')
-                            st['row_of'][it]['status'] = 'pominięty'
-                            tree.item(it, tags=('pominięty',))
-                    rows = all_rows()
-                    cnt = {s: sum(1 for r in rows if r['status'] == s) for s in ('czytelny', 'naprawiony', 'częściowy')}
-                    v_status.set(f"Gotowe. Czytelne: {cnt['czytelny']}, naprawione: {cnt['naprawiony']}, "
-                                 f"częściowe: {cnt['częściowy']}.  Kliknij wiersz → podgląd, dwuklik → kod PNG.")
+                    mark_skipped()
+                    v_status.set('Gotowe. ' + summary() + '  Kliknij wiersz → podgląd, dwuklik → kod PNG, '
+                                 'prawy klik → więcej (np. „Odzyskaj ten plik”).')
                     show_preview()
+                elif kind == 'one_done':
+                    b_start.configure(state='normal')
+                    try:
+                        write_report(st['out'], all_rows())
+                    except OSError as e:
+                        log_box.insert('end', f'Nie można zapisać raportu: {e}\n')
+                    v_status.set('Gotowe (odzyskiwanie jednego zdjęcia). ' + summary())
         except queue.Empty:
             pass
-        if st['cur']:                                 # licznik czasu przy bieżącym zdjęciu
-            it, t = st['cur']
+        for it, (label, t) in list(st['spin'].items()):   # licznik czasu przy zdjęciach w pracy
             if tree.exists(it):
-                tree.set(it, 'status', f'przetwarzanie… {time.time() - t:.0f} s')
+                tree.set(it, 'status', f'{label} {time.time() - t:.0f} s')
+            else:
+                st['spin'].pop(it, None)
         root.after(100, poll)
     poll()
 
@@ -612,8 +807,8 @@ def cli(args):
                 pass
     if not args:
         print('Użycie: KreskoFix.exe --cli <folder|plik> [<plik> …] [--wyniki <folder>] [--podfoldery]\n'
-              '                    [--znane "fragment1;fragment2"] [--tryb szybki|odzyskiwanie]\n'
-              '                    [--limit-czasu <sekundy na zdjęcie, 0 = bez limitu>]')
+              '                    [--znane "fragment1;fragment2"] [--tryb szybki|auto|odzyskiwanie]\n'
+              '                    [--limit-czasu <sekundy na zdjęcie, 0 = bez limitu>] [--procesy N]')
         return 2
     rec = '--podfoldery' in args
     args = [a for a in args if a != '--podfoldery']
@@ -632,8 +827,8 @@ def cli(args):
         i = args.index('--tryb')
         mode = args[i + 1] if i + 1 < len(args) else ''
         args = args[:i] + args[i + 2:]
-        if mode not in br.MODES:
-            print(f'Nieznany tryb: {mode!r}. Dostępne: ' + ', '.join(br.MODES))
+        if mode not in MODES:
+            print(f'Nieznany tryb: {mode!r}. Dostępne: ' + ', '.join(MODES))
             return 2
     limit = TIME_LIMIT
     if '--limit-czasu' in args:
@@ -645,13 +840,25 @@ def cli(args):
             print('--limit-czasu: podaj liczbę sekund (0 = bez limitu)')
             return 2
         args = args[:i] + args[i + 2:]
+    workers = None
+    if '--procesy' in args:
+        i = args.index('--procesy')
+        try:
+            workers = int(args[i + 1])
+            assert workers >= 1
+        except (IndexError, ValueError, AssertionError):
+            print('--procesy: podaj liczbę ≥ 1')
+            return 2
+        args = args[:i] + args[i + 2:]
     out = out or default_out(args)
     rows = run_batch(args, out, dict(recursive=rec, paste=True, preview=True, known=known, tryb=mode,
-                                     limit=limit), print)
+                                     limit=limit), print, workers=workers)
     return 0 if rows else 1
 
 
 if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()     # osobne procesy w wersji .exe
     if len(sys.argv) > 1 and sys.argv[1] in ('--cli', '-c'):
         sys.exit(cli(sys.argv[2:]))
     if len(sys.argv) > 1 and sys.argv[1] in ('--version', '-v'):

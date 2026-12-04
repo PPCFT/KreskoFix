@@ -113,6 +113,21 @@ fixed = br.paste_codes(rgb, found)            # zdjęcie z wklejonymi kodami
 preview = br.annotate(rgb, found)             # zdjęcie z ramkami
 ```
 
+Przetwarzanie wielu zdjęć (warstwa aplikacji, `kreskofix.py`):
+
+```python
+import kreskofix as app
+
+rows = app.run_batch(['D:/Etykiety'], 'D:/Wyniki', dict(tryb='auto'),   # 'szybki' | 'auto' | 'odzyskiwanie'
+                     workers=None,                                     # None = automatycznie, 1 = po kolei
+                     on_rows=lambda plik, wiersze, ostateczne: ...)    # w trybie Auto dwa razy na zdjęcie
+```
+
+Zdjęcia są przetwarzane w osobnych procesach (`ProcessPoolExecutor`); każdy proces dostaje część
+wątków odczytu (`br.set_threads`). Gdy procesów nie da się uruchomić, `run_batch` przechodzi na
+przetwarzanie po kolei. W wersji `.exe` wymaga to `multiprocessing.freeze_support()` (jest w
+`kreskofix.py`).
+
 Pola `Found`: `format`, `text`, `status` (`czytelny`/`naprawiony`/`częściowy`), `notes`,
 `unsure` (indeksy niepewnych znaków), `alts` (alternatywy dla każdej pozycji, Code 39),
 `polygon` (4 punkty w układzie zdjęcia), `symbols` (symbole do wygenerowania kodu 1D),
